@@ -866,6 +866,7 @@
       } catch (e) {}
     }
 
+    let gsiRetryCount = 0;
     function initGoogleSignIn() {
       const slot = document.getElementById('google-btn-slot');
       const alertBox = document.getElementById('google-missing-alert');
@@ -877,16 +878,27 @@
 
       alertBox.classList.add('hidden');
       if (window.google && google.accounts && google.accounts.id) {
-        google.accounts.id.initialize({
-          client_id: state.authConfig.google_client_id,
-          callback: handleGoogleCredentialResponse
-        });
-        google.accounts.id.renderButton(slot, {
-          theme: isDark() ? 'filled_black' : 'outline',
-          size: 'large',
-          width: '100%',
-          text: 'continue_with'
-        });
+        try {
+          google.accounts.id.initialize({
+            client_id: state.authConfig.google_client_id,
+            callback: handleGoogleCredentialResponse
+          });
+          slot.innerHTML = '';
+          google.accounts.id.renderButton(slot, {
+            type: 'standard',
+            shape: 'rectangular',
+            theme: isDark() ? 'filled_black' : 'outline',
+            size: 'large',
+            logo_alignment: 'left',
+            width: 340,
+            text: 'continue_with'
+          });
+        } catch (err) {
+          console.warn('Google Sign-In initialization:', err);
+        }
+      } else if (gsiRetryCount < 20) {
+        gsiRetryCount++;
+        setTimeout(initGoogleSignIn, 300);
       }
     }
 
@@ -1654,7 +1666,7 @@
       });
 
       // Auth Modal open / close
-      const openAuthModal = () => document.getElementById('auth-modal').classList.remove('hidden');
+      const openAuthModal = () => { document.getElementById('auth-modal').classList.remove('hidden'); initGoogleSignIn(); };
       const closeAuthModal = () => document.getElementById('auth-modal').classList.add('hidden');
       document.getElementById('auth-trigger').addEventListener('click', () => {
         if (state.user) {

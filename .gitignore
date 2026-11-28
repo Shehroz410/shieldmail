@@ -29,6 +29,8 @@ venv.bak/
 
 # Environment Variables & Secrets
 .env
+client_secret*.json
+*.secret.json
 
 # SQLite Database
 *.db
