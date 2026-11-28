@@ -437,6 +437,26 @@ def auth_me():
 
 # ----------------- Incremental 3-Way Mailbox Connection -----------------
 
+@app.route("/api/auth/google/mailbox/login", methods=["GET"])
+def google_mailbox_direct_login():
+    """Direct 1-click redirect to Google OAuth with Gmail readonly scope."""
+    client_id = get_google_client_id()
+    if not client_id:
+        return redirect("/?mailbox_error=google_not_configured#inbox")
+    
+    redirect_uri = Config.GOOGLE_MAILBOX_REDIRECT_URI or f"{get_base_url()}/api/auth/google/mailbox/callback"
+    params = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": "https://www.googleapis.com/auth/gmail.readonly email profile openid",
+        "access_type": "offline",
+        "prompt": "consent",
+        "state": f"user_{session.get('user_id', 'anon')}"
+    }
+    auth_url = f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}"
+    return redirect(auth_url)
+
 @app.route("/api/auth/google/mailbox/url", methods=["GET"])
 def google_mailbox_oauth_url():
     """Generates incremental OAuth URL requesting gmail.readonly scope."""
@@ -449,7 +469,7 @@ def google_mailbox_oauth_url():
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
-        "scope": "https://www.googleapis.com/auth/gmail.readonly email profile",
+        "scope": "https://www.googleapis.com/auth/gmail.readonly email profile openid",
         "access_type": "offline",
         "prompt": "consent",
         "state": f"user_{session.get('user_id', 'anon')}"
@@ -462,7 +482,7 @@ def google_mailbox_oauth_callback():
     code = request.args.get("code")
     error = request.args.get("error")
     if error or not code:
-        return redirect("/?mailbox_error=cancelled#inbox")
+        return redirect(f"/?mailbox_error={urllib.parse.quote(error or 'cancelled')}#inbox")
 
     client_id = get_google_client_id()
     client_secret = get_google_client_secret()
@@ -478,27 +498,68 @@ def google_mailbox_oauth_callback():
         }, timeout=8)
 
         if token_res.status_code != 200:
-            return redirect("/?mailbox_error=token_exchange_failed#inbox")
+            err_data = {}
+            try:
+                err_data = token_res.json()
+            except Exception:
+                pass
+            err_desc = err_data.get("error_description") or err_data.get("error") or f"status_{token_res.status_code}"
+            return redirect(f"/?mailbox_error={urllib.parse.quote(str(err_desc))}#inbox")
 
         tokens = token_res.json()
         access_token = tokens.get("access_token")
         refresh_token = tokens.get("refresh_token", "")
 
-        # Get user email address from tokeninfo
-        u_info = requests.get(f"https://www.googleapis.com/oauth2/v1/userinfo?access_token={access_token}", timeout=5).json()
+        # Get user email address from userinfo
+        u_res = requests.get(f"https://www.googleapis.com/oauth2/v1/userinfo?access_token={access_token}", timeout=5)
+        u_info = u_res.json() if u_res.status_code == 200 else {}
         email_addr = u_info.get("email", "gmail_user@gmail.com")
+        name = u_info.get("name") or email_addr.split("@")[0].title()
+        google_id = u_info.get("id") or u_info.get("sub") or f"gid_{email_addr}"
+        avatar_url = u_info.get("picture", "")
 
-        # Save with AES-256-GCM
-        user_id = session.get("user_id")
-        if user_id:
-            token_payload = json.dumps({"access_token": access_token, "refresh_token": refresh_token})
-            add_user_mailbox(user_id=user_id, provider="gmail_oauth", email_address=email_addr, plaintext_creds=token_payload)
+        # Auto create or link the user
+        from database import get_or_create_google_user
+        user = get_or_create_google_user(email=email_addr, google_id=google_id, name=name, avatar_url=avatar_url)
+        session["user_id"] = user["id"]
+        session["user_email"] = user["email"]
+        session["user_name"] = user["name"]
+        session["user_avatar"] = avatar_url
+        session["role"] = user.get("role", "analyst")
+        session.permanent = True
+        session.modified = True
+
+        # Save mailbox credentials encrypted with AES-256-GCM
+        token_payload = json.dumps({"access_token": access_token, "refresh_token": refresh_token})
+        add_user_mailbox(user_id=user["id"], provider="gmail_oauth", email_address=email_addr, plaintext_creds=token_payload)
 
         # Pre-fetch recent inbox emails into session
-        fetch_gmail_api_messages(access_token, limit=15)
-        return redirect("/?mailbox_connected=gmail#inbox")
+        try:
+            fetch_gmail_api_messages(access_token, limit=15)
+        except Exception:
+            pass
+
+        return redirect(f"/?mailbox_connected=gmail&email={urllib.parse.quote(email_addr)}&name={urllib.parse.quote(name)}#inbox")
     except Exception as e:
         return redirect(f"/?mailbox_error={urllib.parse.quote(str(e))}#inbox")
+
+@app.route("/api/auth/microsoft/mailbox/login", methods=["GET"])
+def microsoft_mailbox_direct_login():
+    """Direct 1-click redirect to Microsoft Entra ID OAuth."""
+    if not Config.MICROSOFT_CLIENT_ID:
+        return redirect("/?mailbox_error=microsoft_not_configured#inbox")
+
+    redirect_uri = Config.MICROSOFT_REDIRECT_URI or f"{get_base_url()}/api/auth/microsoft/mailbox/callback"
+    params = {
+        "client_id": Config.MICROSOFT_CLIENT_ID,
+        "response_type": "code",
+        "redirect_uri": redirect_uri,
+        "response_mode": "query",
+        "scope": "openid offline_access https://graph.microsoft.com/Mail.Read User.Read",
+        "state": f"user_{session.get('user_id', 'anon')}"
+    }
+    auth_url = f"https://login.microsoftonline.com/{Config.MICROSOFT_TENANT_ID}/oauth2/v2.0/authorize?{urllib.parse.urlencode(params)}"
+    return redirect(auth_url)
 
 @app.route("/api/auth/microsoft/mailbox/url", methods=["GET"])
 def microsoft_mailbox_oauth_url():
@@ -695,11 +756,30 @@ def scan_eml():
 @app.route("/api/inbox", methods=["GET"])
 def get_inbox():
     live_items = get_live_inbox_items()
+    user_id = session.get("user_id")
+    mailboxes = get_user_mailboxes(user_id) if user_id else []
+
+    # If live inbox is empty but user has a connected mailbox, auto-fetch
+    if not live_items and mailboxes:
+        mb = mailboxes[0]
+        if mb["provider"] == "gmail_oauth":
+            try:
+                from database import get_mailbox_with_decrypted_creds
+                mb_dec = get_mailbox_with_decrypted_creds(mb["id"], user_id)
+                if mb_dec and mb_dec.get("plaintext_credentials"):
+                    creds = json.loads(mb_dec["plaintext_credentials"])
+                    fetch_gmail_api_messages(creds.get("access_token"), limit=15)
+                    live_items = get_live_inbox_items()
+            except Exception:
+                pass
+
     campaigns = detect_phishing_campaigns(live_items) if live_items else []
+    connected = len(live_items) > 0 or len(mailboxes) > 0
     return jsonify({
         "emails": live_items,
-        "connected": len(live_items) > 0,
+        "connected": connected,
         "count": len(live_items),
+        "mailboxes": [{"id": m["id"], "email": m["email_address"], "provider": m["provider"]} for m in mailboxes],
         "campaigns": campaigns
     })
 
