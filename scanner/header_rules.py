@@ -1,7 +1,7 @@
 import re
 from database import get_reported_domains
 
-# High-value target brand domains to protect against typosquatting
+# High-value target brand domains to protect against typosquatting & homoglyph attacks
 KNOWN_BRANDS = {
     "amazon": "amazon.com",
     "paypal": "paypal.com",
@@ -66,6 +66,20 @@ LEGITIMATE_BRAND_DOMAINS = {
     }
 }
 
+FREE_MAIL_PROVIDERS = {
+    "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "aol.com",
+    "mail.com", "protonmail.com", "yandex.com", "zoho.com", "icloud.com"
+}
+
+# Common Cyrillic & Greek homoglyphs mimicking Latin letters
+HOMOGLYPH_MAP = {
+    '\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c',
+    '\u0443': 'y', '\u0445': 'x', '\u0456': 'i', '\u0458': 'j', '\u0455': 's',
+    '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041a': 'K', '\u041c': 'M',
+    '\u041d': 'H', '\u041e': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T',
+    '\u0425': 'X', '\u03bf': 'o', '\u03c1': 'p', '\u03b1': 'a', '\u03bd': 'v'
+}
+
 def is_official_brand_domain(domain: str) -> tuple[bool, str]:
     """Check if domain is an authentic registered domain/subdomain of a known brand."""
     if not domain:
@@ -77,10 +91,35 @@ def is_official_brand_domain(domain: str) -> tuple[bool, str]:
                 return True, brand
     return False, ""
 
-FREE_MAIL_PROVIDERS = {
-    "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "aol.com",
-    "mail.com", "protonmail.com", "yandex.com", "zoho.com", "icloud.com"
-}
+def detect_homoglyphs(domain_name: str) -> tuple[bool, str, str]:
+    """
+    Detects IDN/Punycode and Cyrillic/Greek homoglyphs in domain.
+    Returns (has_homoglyphs, normalized_latin_domain, detected_chars).
+    """
+    clean = domain_name.lower().split(":")[0].strip()
+    
+    # 1. Punycode check (xn--)
+    if "xn--" in clean:
+        try:
+            decoded = clean.encode("ascii").decode("idna")
+            return True, decoded, "Punycode IDN Encoded"
+        except Exception:
+            return True, clean, "Punycode IDN"
+            
+    # 2. Check for non-ASCII characters matching homoglyph table
+    detected = []
+    normalized_chars = []
+    has_homoglyphs = False
+    
+    for char in clean:
+        if char in HOMOGLYPH_MAP:
+            detected.append(f"'{char}'->'{HOMOGLYPH_MAP[char]}'")
+            normalized_chars.append(HOMOGLYPH_MAP[char])
+            has_homoglyphs = True
+        else:
+            normalized_chars.append(char)
+            
+    return has_homoglyphs, "".join(normalized_chars), ", ".join(detected) if detected else ""
 
 def levenshtein_distance(s1: str, s2: str) -> int:
     """Compute Levenshtein distance between two strings."""
@@ -125,6 +164,19 @@ def check_lookalike_domain(domain: str) -> dict:
     if is_official:
         return None
 
+    # Check homoglyphs first
+    has_homo, decoded_dom, char_desc = detect_homoglyphs(clean_dom)
+    if has_homo:
+        for brand, target_dom in KNOWN_BRANDS.items():
+            if brand in decoded_dom:
+                return {
+                    "detected": True,
+                    "target_brand": brand.title(),
+                    "target_domain": target_dom,
+                    "spoofed_domain": clean_dom,
+                    "reason": f"IDN/Punycode Homoglyph attack: Domain '{clean_dom}' mimics '{target_dom}' using visually identical characters ({char_desc})!"
+                }
+
     root_dom = clean_dom.split(".")[0]
     normalized = normalize_lookalike(root_dom)
 
@@ -135,7 +187,6 @@ def check_lookalike_domain(domain: str) -> dict:
         
         target_root = target_dom.split(".")[0]
         
-        # Check normalized match
         if normalized == target_root:
             return {
                 "detected": True,
@@ -145,7 +196,6 @@ def check_lookalike_domain(domain: str) -> dict:
                 "reason": f"Typosquatting/Homoglyph clone targeting {brand.title()} (e.g. visual character swap 'rn' -> 'm' or 'I' -> 'l')"
             }
 
-        # Check Levenshtein distance on root domain
         dist = levenshtein_distance(root_dom, target_root)
         if 1 <= dist <= 2 and len(root_dom) >= 4:
             return {
@@ -156,7 +206,6 @@ def check_lookalike_domain(domain: str) -> dict:
                 "reason": f"Lookalike domain closely resembling legitimate brand {brand.title()} ({target_dom}) with distance {dist}"
             }
 
-        # Check brand name embedded in suspicious domain (e.g. amazon-security-update.com)
         if brand in root_dom and not clean_dom.endswith("." + target_dom) and clean_dom != target_dom:
             return {
                 "detected": True,
@@ -186,7 +235,7 @@ def analyze_headers(parsed_email) -> dict:
     reply_to_addr = parsed_email.reply_to_address
     reply_to_domain = parsed_email.reply_to_domain
 
-    # 1. Check Reported Domains Database (Local Blacklist)
+    # 1. Check Reported Domains Database (Local & Global Blacklist)
     try:
         blacklisted = get_reported_domains()
         for b in blacklisted:
@@ -207,21 +256,18 @@ def analyze_headers(parsed_email) -> dict:
                     "description": f"Reply-To domain '{reply_to_domain}' is flagged in Threat Intelligence Blacklist: {b['reason']}",
                     "severity": "Critical"
                 })
-    except Exception as e:
+    except Exception:
         pass
 
     # 2. Display Name vs. Actual Email Mismatch Check
-    # Aksar upar naam "Microsoft Support" likha hota hai magar asali email billing-update99@gmail.com hoti hai.
     is_official_sender, official_brand_name = is_official_brand_domain(sender_domain)
 
     if display_name:
         display_lower = display_name.lower()
         for brand, official_dom in KNOWN_BRANDS.items():
             if brand in display_lower:
-                # Check if sender is legitimately from that brand's official domains
                 is_legit, matched_brand = is_official_brand_domain(sender_domain)
                 if is_legit and matched_brand == brand:
-                    # Verified Genuine Brand Identity!
                     indicators.append({
                         "type": "Authenticated Brand Identity",
                         "description": f"Verified official sender domain for {brand.title()} ({sender_domain}). Matches display identity '{display_name}'.",
@@ -229,7 +275,6 @@ def analyze_headers(parsed_email) -> dict:
                     })
                     break
                 
-                # Otherwise, sender claims to be brand but is NOT from official domain
                 if sender_domain != official_dom and not sender_domain.endswith("." + official_dom):
                     is_spoofed = True
                     technical_penalties += 75
@@ -247,7 +292,6 @@ def analyze_headers(parsed_email) -> dict:
                         })
                 break
 
-        # Check for authority keywords in display name with unverified domain
         authority_keywords = ["it support", "security team", "billing department", "account verification", "help desk", "ceo office", "admin team"]
         for kw in authority_keywords:
             if kw in display_lower and sender_domain in FREE_MAIL_PROVIDERS:
@@ -260,7 +304,6 @@ def analyze_headers(parsed_email) -> dict:
                 break
 
     # 3. Reply-To Mismatch Check
-    # Email aayi info@company.com se, lekin jab reply karein to jawab attacker@darkmail.ru ko jata hai.
     if reply_to_addr and reply_to_domain:
         if reply_to_domain != sender_domain:
             technical_penalties += 70
@@ -271,11 +314,10 @@ def analyze_headers(parsed_email) -> dict:
                 "severity": "Critical"
             })
 
-    # 4. Lookalike Domains (Typosquatting Check)
-    # Maslan arnazon.com (m ki jagah rn) ya paypaI.com (chote l ki jagah bada I) ko pakarna.
+    # 4. Lookalike & Homoglyph Domains (Typosquatting Check)
     lookalike_info = check_lookalike_domain(sender_domain)
     if lookalike_info:
-        technical_penalties += 80
+        technical_penalties += 85
         is_spoofed = True
         indicators.append({
             "type": "Lookalike Domain (Typosquatting)",
@@ -286,7 +328,7 @@ def analyze_headers(parsed_email) -> dict:
     if reply_to_domain and reply_to_domain != sender_domain:
         rt_lookalike = check_lookalike_domain(reply_to_domain)
         if rt_lookalike:
-            technical_penalties += 80
+            technical_penalties += 85
             indicators.append({
                 "type": "Lookalike Reply-To Domain",
                 "description": f"Reply-To domain '{reply_to_domain}' is a typosquatting imitation of {rt_lookalike['target_brand']}.",
@@ -306,7 +348,6 @@ def analyze_headers(parsed_email) -> dict:
     if auth_results or received_spf or dkim_sig:
         combined_auth = f"{auth_results} {received_spf}".lower()
 
-        # Check SPF
         if "spf=pass" in combined_auth or "pass (google.com:" in combined_auth:
             spf_status = "PASS"
         elif "spf=fail" in combined_auth or "spf=softfail" in combined_auth or "fail (google.com:" in combined_auth:
@@ -320,7 +361,6 @@ def analyze_headers(parsed_email) -> dict:
         elif "spf=neutral" in combined_auth or "spf=none" in combined_auth:
             spf_status = "NONE"
 
-        # Check DKIM
         if "dkim=pass" in combined_auth:
             dkim_status = "PASS"
         elif "dkim=fail" in combined_auth:
@@ -334,7 +374,6 @@ def analyze_headers(parsed_email) -> dict:
         elif dkim_sig:
             dkim_status = "PRESENT"
 
-        # Check DMARC
         if "dmarc=pass" in combined_auth:
             dmarc_status = "PASS"
         elif "dmarc=fail" in combined_auth:
@@ -346,7 +385,6 @@ def analyze_headers(parsed_email) -> dict:
                 "severity": "Critical"
             })
 
-    # Calculate final technical score (0 - 100)
     final_tech_score = min(100, technical_penalties)
     if is_official_sender and not is_spoofed:
         final_tech_score = 0

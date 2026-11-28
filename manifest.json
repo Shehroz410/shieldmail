@@ -1,0 +1,37 @@
+{
+  "name": "ShieldMail AI - Email Threat Defense Platform",
+  "short_name": "ShieldMail",
+  "description": "Production AI-Powered Email Threat Detection, Phishing Shield, and Mailbox Security Platform",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070a13",
+  "theme_color": "#070a13",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/static/img/logo.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "/static/img/logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ],
+  "share_target": {
+    "action": "/?action=share-target",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "categories": [
+    "security",
+    "productivity",
+    "utilities"
+  ]
+}

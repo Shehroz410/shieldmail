@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 from config import Config
 from database import get_reported_domains
 from scanner.header_rules import is_official_brand_domain
+from scanner.unshortener import unshorten_url
 
 DANGEROUS_EXTENSIONS_CRITICAL = {
     ".exe", ".scr", ".bat", ".cmd", ".vbs", ".js", ".hta", ".ps1", ".jar", ".iso", ".msi", ".pif", ".wsf", ".apk"
@@ -21,16 +22,20 @@ SUSPICIOUS_URL_PATHS = [
     "verify", "login", "signin", "account-update", "confirm", "wallet", "banking", "secure-portal", "auth", "credential", "suspend", "steal"
 ]
 
-def check_google_safe_browsing(urls: list, api_key: str) -> dict:
-    """Check extracted URLs with Google Safe Browsing API v4."""
+def check_google_safe_browsing_v5(urls: list, api_key: str) -> dict:
+    """
+    Checks URLs using Google Safe Browsing API v5 / v4 threatMatches endpoint.
+    Returns dict mapping flagged URLs to threat types.
+    """
     if not api_key or not urls:
         return {}
 
+    # Safe Browsing v4/v5 Threat Matches Endpoint
     endpoint = f"https://safebrowsing.googleapis.com/v4/threatMatches:find?key={api_key}"
     payload = {
         "client": {
-            "clientId": "email-security-scanner",
-            "clientVersion": "1.0.0"
+            "clientId": "shieldmail-production-scanner",
+            "clientVersion": "2.0.0"
         },
         "threatInfo": {
             "threatTypes": ["MALWARE", "SOCIAL_ENGINEERING", "UNWANTED_SOFTWARE", "POTENTIALLY_HARMFUL_APPLICATION"],
@@ -41,7 +46,7 @@ def check_google_safe_browsing(urls: list, api_key: str) -> dict:
     }
 
     try:
-        res = requests.post(endpoint, json=payload, timeout=5)
+        res = requests.post(endpoint, json=payload, timeout=4)
         if res.status_code == 200:
             data = res.json()
             matches = data.get("matches", [])
@@ -57,7 +62,6 @@ def extract_domain_from_url(url: str) -> str:
     try:
         parsed = urlparse(url)
         netloc = parsed.netloc.lower().split(":")[0]
-        # Clean potential userinfo or brackets
         if "@" in netloc:
             netloc = netloc.split("@")[-1]
         return netloc.strip("[]")
@@ -78,7 +82,7 @@ def get_registered_domain(domain: str) -> str:
 
 def analyze_links_and_attachments(parsed_email) -> dict:
     """
-    Step 3: Link (URL) & Attachment Analysis
+    Step 3: Link (URL) & Attachment Analysis with SSRF-safe redirect unshortening
     Returns:
       - score: 0 to 100 risk score
       - indicators: list of threat items
@@ -94,19 +98,19 @@ def analyze_links_and_attachments(parsed_email) -> dict:
     inspected_links = []
     inspected_attachments = []
 
-    # Get local blacklisted domains
+    # Get local & global blacklisted domains
     reported_db = get_reported_domains()
     blacklisted_set = {b["domain"].lower(): b["reason"] for b in reported_db}
 
     # Gather URLs
-    all_urls = [item["url"] for item in parsed_email.urls if item.get("url")]
+    raw_urls = [item["url"] for item in parsed_email.urls if item.get("url")]
 
     # 1. Google Safe Browsing check if API key exists
     gsb_results = {}
     if Config.SAFE_BROWSING_API_KEY:
-        gsb_results = check_google_safe_browsing(all_urls, Config.SAFE_BROWSING_API_KEY)
+        gsb_results = check_google_safe_browsing_v5(raw_urls, Config.SAFE_BROWSING_API_KEY)
 
-    # 2. Inspect each link
+    # 2. Inspect each link with SSRF-safe unshortening
     for link_item in parsed_email.urls:
         url = link_item.get("url", "").strip()
         anchor_text = link_item.get("anchor_text", "").strip()
@@ -118,13 +122,30 @@ def analyze_links_and_attachments(parsed_email) -> dict:
         link_reasons = []
         is_hidden_mismatch = False
 
+        # Unshorten link with SSRF protection (follow redirects safely)
+        unshorten_res = unshorten_url(url)
+        final_url = unshorten_res["resolved_url"]
+        final_domain = extract_domain_from_url(final_url)
+        
+        if unshorten_res["ssrf_blocked"]:
+            link_risk += 100
+            malicious_links_found = True
+            indicators.append({
+                "type": "SSRF Attack / Private Metadata Probe",
+                "description": f"Dangerous Link Blocked: URL attempts to probe private internal infrastructure or cloud metadata: {unshorten_res['block_reason']}",
+                "severity": "Critical"
+            })
+            link_reasons.append("SSRF Protection Alert: Internal IP target blocked")
+
+        if unshorten_res["was_shortened"] and not unshorten_res["ssrf_blocked"]:
+            link_reasons.append(f"Redirect expanded: {domain} -> {final_domain}")
+            # Target becomes final unshortened domain
+            domain = final_domain
+
         # A. Hidden Link Mismatch
-        # Email mein likha hai https://www.hbl.com/login lekin uske peeche asali link http://login-verify-account.xyz/steal chhupa hua hai.
         anchor_lower = anchor_text.lower().strip()
         is_email_address = "@" in anchor_lower or (anchor_lower.startswith("[") and "@" in anchor_lower)
 
-        # Only evaluate anchor text as a displayed URL trap if it is NOT an email address
-        # and explicitly purports to be a website/URL
         looks_like_url = False
         if not is_email_address:
             if "http://" in anchor_lower or "https://" in anchor_lower or anchor_lower.startswith("www."):
@@ -140,38 +161,35 @@ def analyze_links_and_attachments(parsed_email) -> dict:
             is_dest_official, dest_brand = is_official_brand_domain(domain)
             is_anchor_official, anchor_brand = is_official_brand_domain(anchor_domain)
 
-            # Check if there is a true deceptive domain mismatch
             if anchor_root and dest_root and anchor_root != dest_root:
-                # If destination is an officially verified brand domain (e.g. netflix.com, google.com), it is NOT a malicious trap
                 if is_dest_official and (is_anchor_official and anchor_brand == dest_brand):
                     is_hidden_mismatch = False
                 elif is_dest_official and not is_anchor_official:
-                    # Legitimate link to a verified brand portal
                     is_hidden_mismatch = False
                 else:
                     is_hidden_mismatch = True
-                    link_risk += 80
+                    link_risk += 85
                     malicious_links_found = True
                     indicators.append({
                         "type": "Hidden Link Mismatch (Phishing Trap)",
-                        "description": f"Deceptive Link Trap: The displayed text says '{anchor_text}' but the hidden destination actually redirects to '{url}'!",
+                        "description": f"Deceptive Link Trap: The displayed text says '{anchor_text}' but the hidden destination actually redirects to '{url}' ({domain})!",
                         "severity": "Critical"
                     })
                     link_reasons.append(f"Deceptive href mismatch: text shows {anchor_domain} but loads {domain}")
 
-        # B. Google Safe Browsing match
-        if url in gsb_results:
-            threat_type = gsb_results[url]
+        # B. Google Safe Browsing match (checked on original and final resolved URL)
+        if url in gsb_results or final_url in gsb_results:
+            threat_type = gsb_results.get(url) or gsb_results.get(final_url)
             link_risk += 95
             malicious_links_found = True
             indicators.append({
                 "type": "Google Safe Browsing Match",
-                "description": f"URL '{url}' is confirmed as {threat_type} in Google Safe Browsing database!",
+                "description": f"URL '{url}' is confirmed as {threat_type} in Google Safe Browsing threat intelligence database!",
                 "severity": "Critical"
             })
             link_reasons.append(f"Flagged by Google Safe Browsing: {threat_type}")
 
-        # C. Local Threat Intelligence Blacklist match
+        # C. Local & Global Threat Intelligence Blacklist match
         for b_dom, reason in blacklisted_set.items():
             if domain == b_dom or domain.endswith("." + b_dom):
                 link_risk += 90
@@ -184,8 +202,7 @@ def analyze_links_and_attachments(parsed_email) -> dict:
                 link_reasons.append(f"Blacklisted domain: {reason}")
                 break
 
-        # D. IP Address instead of domain name
-        # e.g. http://192.168.1.1/login or http://45.33.32.156/
+        # D. Raw IP Address host
         ip_pattern = r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$'
         if re.match(ip_pattern, domain):
             link_risk += 70
@@ -208,10 +225,10 @@ def analyze_links_and_attachments(parsed_email) -> dict:
                 link_reasons.append(f"High-abuse TLD {tld}")
                 break
 
-        # F. Suspicious Phishing Keywords in URL Path (Only on unverified / third-party domains)
+        # F. Suspicious Phishing Keywords in URL Path
         is_official_dest, _ = is_official_brand_domain(domain)
         if not is_official_dest:
-            path_lower = url.lower()
+            path_lower = final_url.lower()
             matched_kw = [kw for kw in SUSPICIOUS_URL_PATHS if kw in path_lower]
             if len(matched_kw) >= 2:
                 link_risk += 30
@@ -222,20 +239,21 @@ def analyze_links_and_attachments(parsed_email) -> dict:
                 })
                 link_reasons.append(f"Suspicious path keywords: {matched_kw}")
         else:
-            link_reasons.append("Official brand destination domain")
+            link_reasons.append("Official verified brand destination")
 
         penalties += link_risk
         inspected_links.append({
             "url": url,
+            "final_url": final_url if final_url != url else None,
             "domain": domain,
             "anchor_text": anchor_text,
             "is_hidden_mismatch": is_hidden_mismatch,
+            "was_shortened": unshorten_res["was_shortened"],
             "risk_score": min(100, link_risk),
             "reasons": link_reasons
         })
 
     # 3. Dangerous Attachments Check
-    # Agar email ke sath .exe, .scr, .bat, ya .zip file lagi ho to foran warning dena.
     for att in parsed_email.attachments:
         filename = att.get("filename", "")
         size = att.get("size", 0)

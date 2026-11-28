@@ -152,3 +152,25 @@ Scores 0–30% are **Safe (Green)**, 31–69% are **Suspicious (Yellow)**, and 7
 
 **Q4: How do you handle user privacy?**  
 *Answer:* We enforce **Zero Body Storage**. Email contents are processed purely in-memory during scanning and discarded immediately. Only scan metadata, scores, and threat indicators are stored in SQLite.
+
+---
+
+## ☁️ 8. Firebase Deployment Guide
+
+ShieldMail AI is ready for production deployment on Google Firebase.
+
+### Option 1: Firebase Hosting + Cloud Functions (Python 2nd Gen)
+1. **Direct 1-Click Script:**
+   Double-click `deploy_firebase.bat` or run:
+   ```bash
+   firebase login
+   firebase deploy --project shieldmaill
+   ```
+   Firebase builds the Python Cloud Function (`server` in `main.py`) and connects it with Firebase Hosting via `firebase.json` rewrites.
+   Your live application will be available at:
+   `https://shieldmaill.web.app` (or `https://shieldmaill.firebaseapp.com`)
+
+### Option 2: Firebase App Hosting (Next-Gen Containerized Serverless)
+1. Push this repository to GitHub.
+2. In the [Firebase Console](https://console.firebase.google.com/), go to **Build &rarr; App Hosting**.
+3. Select your repository. Firebase will detect [apphosting.yaml](file:///c:/Users/Admin/Desktop/Shield%20Mail/apphosting.yaml) and [Dockerfile](file:///c:/Users/Admin/Desktop/Shield%20Mail/Dockerfile) and automatically deploy a high-availability Cloud Run instance.
