@@ -79,7 +79,7 @@ def detect_phishing_campaigns(emails_list: list) -> list[dict]:
             pattern_groups.setdefault("Credential Harvesting Campaign: Office 365 / Invoice Lure", []).append(em_id)
         elif any(w in subject for w in ["wire transfer", "domestic wire", "confidential"]):
             pattern_groups.setdefault("BEC Wire Fraud Campaign: Executive Impersonation", []).append(em_id)
-        elif any(w in subject for w in ["account is comprorised", "hbl", "restricted", "verify"]):
+        elif any(w in subject for w in ["account is compromised", "account is comprorised", "hbl", "restricted", "verify"]):
             pattern_groups.setdefault("Banking Phishing Campaign: Account Suspension Panic", []).append(em_id)
 
     # Convert groups with 1+ high-severity matches or multi-email clusters into campaigns

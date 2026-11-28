@@ -47,10 +47,13 @@ def check_rate_limit(client_ip: str) -> bool:
 @app.after_request
 def apply_security_headers(response):
     csp_policy = (
-        "default-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://fonts.googleapis.com https://fonts.gstatic.com https://accounts.google.com https://cdn.jsdelivr.net https://unpkg.com; "
-        "img-src 'self' data: https:; "
+        "default-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://fonts.googleapis.com https://fonts.gstatic.com https://accounts.google.com https://cdn.jsdelivr.net https://unpkg.com; "
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://fonts.googleapis.com https://accounts.google.com https://cdn.jsdelivr.net https://unpkg.com; "
+        "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://cdnjs.cloudflare.com; "
+        "img-src 'self' data: https: blob:; "
         "font-src 'self' https://cdnjs.cloudflare.com https://fonts.gstatic.com data:; "
         "connect-src 'self' https://generativelanguage.googleapis.com https://safebrowsing.googleapis.com https://accounts.google.com https://oauth2.googleapis.com https://login.microsoftonline.com https://graph.microsoft.com; "
+        "frame-src 'self' https://accounts.google.com; "
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
         "form-action 'self';"
@@ -632,7 +635,7 @@ SAMPLE_TEMPLATES = {
     "hbl_phishing": {
         "sender": "Habib Bank Limited <security-alert@login-verify-account.xyz>",
         "reply_to": "attacker@darkmail.ru",
-        "subject": "URGENT: Your Account is Comprorised!",
+        "subject": "URGENT: Your Account is Compromised!",
         "body": """Dear Customer,\nWe detected unauthorized login attempts from IP 185.220.101.4.\nYour HBL internet banking account has been temporarily restricted.\n\nFailure to verify your identity within 24 hours will result in permanent account termination.\nPlease click below to verify immediately:\n<a href="http://login-verify-account.xyz/steal">https://www.hbl.com/login</a>\n\nHBL Security Operations Center""",
         "attachments": []
     },

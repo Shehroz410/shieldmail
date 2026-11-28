@@ -17,7 +17,6 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <!-- Google Identity Services SDK for authentic Google OAuth 2.0 -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>
@@ -118,20 +117,20 @@
       <!-- Navigation Menu -->
       <nav class="flex-1 px-3 py-3 space-y-1.5 overflow-y-auto" aria-label="Sidebar Navigation">
         <button data-nav="dashboard" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-semibold bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border-r-4 border-blue-600 transition">
-          <span class="flex items-center gap-3"><i data-lucide="layout-grid" class="w-4 h-4"></i> Dashboard</span>
+          <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg> Dashboard</span>
         </button>
         <button data-nav="scanner" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
-          <span class="flex items-center gap-3"><i data-lucide="scan-search" class="w-4 h-4"></i> Deep Scanner</span>
+          <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg> Deep Scanner</span>
         </button>
         <button data-nav="inbox" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
-          <span class="flex items-center gap-3"><i data-lucide="inbox" class="w-4 h-4"></i> Live Inbox</span>
+          <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Live Inbox</span>
           <span id="nav-inbox-badge" class="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400">0</span>
         </button>
         <button data-nav="history" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
-          <span class="flex items-center gap-3"><i data-lucide="file-text" class="w-4 h-4"></i> Reports &amp; Log</span>
+          <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Reports &amp; Log</span>
         </button>
         <button data-nav="security" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
-          <span class="flex items-center gap-3"><i data-lucide="shield-check" class="w-4 h-4"></i> Data Security</span>
+          <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> Data Security</span>
         </button>
       </nav>
 
@@ -139,7 +138,7 @@
       <div class="p-4">
         <div class="vault-promo rounded-2xl p-4 text-white text-center space-y-2.5">
           <div class="w-10 h-10 mx-auto rounded-xl bg-white/15 backdrop-blur flex items-center justify-center">
-            <i data-lucide="lock" class="w-5 h-5 text-white"></i>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 text-white" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           </div>
           <div>
             <p class="text-sm font-semibold">ShieldMail Vault</p>
@@ -164,18 +163,18 @@
 
         <div class="flex items-center gap-2.5 sm:gap-3">
           <button id="quick-scan-btn" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm shadow-blue-600/25">
-            <i data-lucide="scan-search" class="w-3.5 h-3.5"></i>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>
             <span class="hidden sm:inline">Scan Email</span>
           </button>
 
           <button id="notif-btn" title="Live Feed Alerts" class="relative p-2.5 rounded-xl bg-white dark:bg-darkCard border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-blue-400 transition">
-            <i data-lucide="bell" class="w-4 h-4"></i>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
             <span id="header-notif-dot" class="hidden absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-darkCard"></span>
           </button>
 
           <button id="theme-toggle" title="Switch Light / Dark theme" class="p-2.5 rounded-xl bg-white dark:bg-darkCard border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-blue-400 transition">
-            <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
-            <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 block dark:hidden" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 hidden dark:block" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
           </button>
 
           <!-- User Profile Pill -->
@@ -203,7 +202,7 @@
                 <p id="stat-total" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">0</p>
               </div>
               <div class="w-11 h-11 rounded-xl icon-squircle-blue text-white flex items-center justify-center shrink-0">
-                <i data-lucide="mail-check" class="w-5 h-5"></i>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h9"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/><polyline points="16 19 18 21 22 17"/></svg>
               </div>
             </div>
 
@@ -213,7 +212,7 @@
                 <p id="stat-blocked" class="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-1 font-mono">0</p>
               </div>
               <div class="w-11 h-11 rounded-xl icon-squircle-rose text-white flex items-center justify-center shrink-0">
-                <i data-lucide="shield-alert" class="w-5 h-5"></i>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
               </div>
             </div>
 
@@ -223,7 +222,7 @@
                 <p id="stat-suspicious" class="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1 font-mono">0</p>
               </div>
               <div class="w-11 h-11 rounded-xl icon-squircle-amber text-white flex items-center justify-center shrink-0">
-                <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
               </div>
             </div>
 
@@ -233,7 +232,7 @@
                 <p id="stat-rules" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">5</p>
               </div>
               <div class="w-11 h-11 rounded-xl icon-squircle-violet text-white flex items-center justify-center shrink-0">
-                <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></svg>
               </div>
             </div>
 
@@ -243,7 +242,7 @@
                 <p id="stat-safe" class="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">0</p>
               </div>
               <div class="w-11 h-11 rounded-xl icon-squircle-emerald text-white flex items-center justify-center shrink-0">
-                <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
               </div>
             </div>
           </div>
@@ -364,7 +363,7 @@
                     <option value="microsoft_spoof">Office 365 Spoof</option>
                   </select>
                   <button id="clear-form-btn" title="Clear fields" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
-                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
                   </button>
                 </div>
               </div>
@@ -400,7 +399,7 @@
               <div id="eml-upload-wrap" class="hidden">
                 <label for="eml-file-input" id="eml-dropzone" class="flex flex-col items-center justify-center border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-blue-500 rounded-2xl p-8 text-center cursor-pointer transition bg-slate-50 dark:bg-darkBg">
                   <div class="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center mb-3">
-                    <i data-lucide="file-up" class="w-5 h-5"></i>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 12v6"/><path d="m15 15-3-3-3 3"/></svg>
                   </div>
                   <p class="text-xs font-semibold text-slate-800 dark:text-slate-200">Drop RFC822 <code>.eml</code> file or browse</p>
                   <p class="text-[11px] text-slate-500 mt-1">Processed locally in RAM · Zero body storage</p>
@@ -410,7 +409,7 @@
               </div>
 
               <button id="run-scan-btn" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold text-xs transition flex items-center justify-center gap-2 shadow-sm shadow-blue-600/25">
-                <i data-lucide="scan-search" class="w-4 h-4"></i>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>
                 <span id="scan-btn-text">Run Deep Forensic Scan</span>
               </button>
             </div>
@@ -421,7 +420,7 @@
               <!-- Idle State (Before scan) -->
               <div id="result-idle" class="my-auto py-12 text-center space-y-3">
                 <div class="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-500/10 text-blue-600 flex items-center justify-center mx-auto">
-                  <i data-lucide="shield" class="w-6 h-6"></i>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                 </div>
                 <h3 class="text-sm font-bold text-slate-900 dark:text-white">Awaiting Email Inspection</h3>
                 <p class="text-xs text-slate-500 max-w-sm mx-auto">
@@ -458,7 +457,7 @@
 
                   <div class="flex items-center gap-3 shrink-0">
                     <button id="copy-report-btn" title="Copy JSON Verdict" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-[11px] font-mono text-slate-600 dark:text-slate-300 transition">
-                      <i data-lucide="copy" class="w-3.5 h-3.5"></i> JSON
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> JSON
                     </button>
                     <div class="relative w-16 h-16 flex items-center justify-center">
                       <svg class="w-16 h-16 -rotate-90" viewBox="0 0 80 80">
@@ -535,10 +534,10 @@
             </div>
             <div class="flex items-center gap-2">
               <button id="connect-mailbox-btn" class="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition flex items-center gap-1.5">
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Connect Mailbox
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Connect Mailbox
               </button>
               <button id="sync-inbox-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center gap-1.5">
-                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync Now
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> Sync Now
               </button>
             </div>
           </div>
@@ -665,19 +664,19 @@
   <!-- Mobile Bottom Navigation -->
   <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-darkCard/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 grid grid-cols-5 gap-1" aria-label="Mobile Navigation">
     <button data-nav="dashboard" class="mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15 transition">
-      <i data-lucide="layout-grid" class="w-4 h-4 mb-0.5"></i> Home
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mb-0.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg> Home
     </button>
     <button data-nav="scanner" class="mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-medium text-slate-500 transition">
-      <i data-lucide="scan-search" class="w-4 h-4 mb-0.5"></i> Scan
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mb-0.5" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg> Scan
     </button>
     <button data-nav="inbox" class="mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-medium text-slate-500 transition">
-      <i data-lucide="inbox" class="w-4 h-4 mb-0.5"></i> Inbox
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mb-0.5" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Inbox
     </button>
     <button data-nav="history" class="mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-medium text-slate-500 transition">
-      <i data-lucide="file-text" class="w-4 h-4 mb-0.5"></i> Log
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mb-0.5" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Log
     </button>
     <button data-nav="security" class="mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-medium text-slate-500 transition">
-      <i data-lucide="shield-check" class="w-4 h-4 mb-0.5"></i> Rules
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mb-0.5" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> Rules
     </button>
   </nav>
 
@@ -693,7 +692,7 @@
           </div>
         </div>
         <button id="close-auth-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white">
-          <i data-lucide="x" class="w-4 h-4"></i>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
 
@@ -757,7 +756,7 @@
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2.5">
           <div class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center">
-            <i data-lucide="mail" class="w-4 h-4"></i>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
           </div>
           <div>
             <h3 class="text-sm font-bold">Connect Email Account</h3>
@@ -765,16 +764,16 @@
           </div>
         </div>
         <button id="close-mailbox-modal" aria-label="Close modal" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition">
-          <i data-lucide="x" class="w-4 h-4"></i>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
 
       <!-- Mailbox Connect Tabs -->
       <div class="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-darkBg rounded-xl text-[11px] font-medium text-slate-600 dark:text-slate-400">
-        <button id="tab-mb-gmail" class="py-1.5 px-2 rounded-lg bg-white dark:bg-darkCard text-blue-600 dark:text-blue-400 font-semibold shadow-sm transition text-center">Gmail</button>
-        <button id="tab-mb-ms" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">Outlook</button>
-        <button id="tab-mb-imap" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">IMAP SSL</button>
-        <button id="tab-mb-fwd" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">Forward</button>
+        <button id="tab-mb-gmail" onclick="switchMailboxTab('gmail')" class="py-1.5 px-2 rounded-lg bg-white dark:bg-darkCard text-blue-600 dark:text-blue-400 font-semibold shadow-sm transition text-center">Gmail</button>
+        <button id="tab-mb-ms" onclick="switchMailboxTab('ms')" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">Outlook</button>
+        <button id="tab-mb-imap" onclick="switchMailboxTab('imap')" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">IMAP SSL</button>
+        <button id="tab-mb-fwd" onclick="switchMailboxTab('fwd')" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">Forward</button>
       </div>
 
       <!-- Panes -->
@@ -843,7 +842,7 @@
         <div class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700">
           <input id="fwd-scan-address" type="text" readonly value="scan@shieldmail-tau.vercel.app" class="flex-1 text-xs font-mono bg-transparent outline-none text-slate-800 dark:text-slate-200" />
           <button id="btn-copy-fwd-addr" type="button" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition flex items-center gap-1">
-            <i data-lucide="copy" class="w-3 h-3"></i>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
             <span>Copy</span>
           </button>
         </div>
@@ -914,6 +913,67 @@
           wrapper.innerHTML = SVG_ICONS[iconName];
           wrapper.setAttribute('aria-hidden', 'true');
           el.parentNode.replaceChild(wrapper, el);
+        }
+      });
+    }
+
+    
+    // Interactive Tab Switching for Connect Email Account Modal
+    window.switchMailboxTab = function(activeTab) {
+      const tabs = ['gmail', 'ms', 'imap', 'fwd'];
+      tabs.forEach(t => {
+        const btn = document.getElementById(`tab-mb-${t}`);
+        const pane = document.getElementById(`pane-mb-${t}`);
+        if (btn && pane) {
+          if (t === activeTab) {
+            btn.className = 'py-1.5 px-2 rounded-lg bg-white dark:bg-darkCard text-blue-600 dark:text-blue-400 font-semibold shadow-sm transition text-center';
+            pane.classList.remove('hidden');
+          } else {
+            btn.className = 'py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center';
+            pane.classList.add('hidden');
+          }
+        }
+      });
+    };
+
+
+    // Interactive Rules & Security Posture Toggles
+    window.toggleDetectionRule = function(ruleId) {
+      const rule = state.rules.find(r => r.id === ruleId);
+      if (rule) {
+        rule.enabled = !rule.enabled;
+        renderSecurity();
+        const activeCount = state.rules.filter(r => r.enabled).length;
+        const badge = document.getElementById('stat-rules');
+        if (badge) badge.textContent = activeCount;
+        showToast(`Rule '${rule.name}' ${rule.enabled ? 'Enabled' : 'Disabled'}.`);
+      }
+    };
+
+    window.toggleAppSecurity = function(secKey) {
+      state.security[secKey] = !state.security[secKey];
+      updateSecurityPostureUI();
+      // Persist to server
+      fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enable_unshortener: state.security.unshortener,
+          auto_quarantine: state.security.autoQuarantine
+        })
+      }).catch(() => {});
+      showToast(`Security control '${secKey}' set to ${state.security[secKey] ? 'Active' : 'Disabled'}.`);
+    };
+
+    function updateSecurityPostureUI() {
+      document.querySelectorAll('[data-sec-toggle]').forEach(btn => {
+        const k = btn.dataset.secToggle;
+        const active = state.security[k] !== false;
+        btn.className = `sec-toggle w-10 h-5 rounded-full transition relative shrink-0 ${active ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'}`;
+        btn.onclick = () => toggleAppSecurity(k);
+        const dot = btn.querySelector('span');
+        if (dot) {
+          dot.className = `block w-3.5 h-3.5 rounded-full bg-white shadow transform transition ${active ? 'translate-x-5' : 'translate-x-1'}`;
         }
       });
     }
@@ -1170,21 +1230,21 @@
           },
           scales: {
             x: { grid: { display: false }, border: { display: false }, ticks: { color: tickColor, font: { family: 'Inter', size: 11 } } },
-            y: { beginAtZero: true, border: { display: false }, grid: { color: gridColor }, ticks: { color: tickColor, font: { family: 'JetBrains Mono', size: 11 }, precision: 0 } }
+            y: { beginAtZero: true, min: 0, suggestedMax: 10, border: { display: false }, grid: { color: gridColor }, ticks: { color: tickColor, font: { family: 'JetBrains Mono', size: 11 }, precision: 0, stepSize: 2 } }
           }
         }
       });
 
-      // 2. Protection Rate Tri-Color Donut
+      // 2. Protection Rate Tri-Color Donut (Clean Grey Placeholder on 0 Scans)
       const rCtx = document.getElementById('rate-donut-chart').getContext('2d');
       if (rateDonutChart) rateDonutChart.destroy();
       rateDonutChart = new Chart(rCtx, {
         type: 'doughnut',
         data: {
-          labels: ['Safe Verified', 'Suspicious', 'Threats Blocked'],
+          labels: ['No Threat Data'],
           datasets: [{
-            data: [0, 0, 0],
-            backgroundColor: ['#10B981', '#F59E0B', '#F43F5E'],
+            data: [1],
+            backgroundColor: [dark ? '#1E293B' : '#E2E8F0'],
             borderWidth: 0,
             borderRadius: 6,
             hoverOffset: 4
@@ -1194,7 +1254,7 @@
           responsive: true,
           maintainAspectRatio: false,
           cutout: '76%',
-          plugins: { legend: { display: false } }
+          plugins: { legend: { display: false }, tooltip: { enabled: false } }
         }
       });
     }
@@ -1324,7 +1384,7 @@
           return `
             <div class="w-full text-left flex items-center gap-3">
               <div class="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 flex items-center justify-center shrink-0">
-                <i data-lucide="shield-alert" class="w-4 h-4"></i>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
               </div>
               <div class="flex-1 min-w-0">
                 <div class="flex items-center justify-between text-xs mb-1">
@@ -1451,9 +1511,9 @@
       document.getElementById('res-title').textContent = res.subject || document.getElementById('inp-subject').value || 'Diagnostic Verdict';
       document.getElementById('res-subtitle').textContent = `Sender: ${res.sender || document.getElementById('inp-sender').value || 'Unknown'}`;
 
-      const tech = Math.round(res.technical_score || 0);
-      const link = Math.round(res.link_score || 0);
-      const ai = Math.round(res.ai_score || 0);
+      const tech = Math.round((res.scores && res.scores.technical !== undefined) ? res.scores.technical : (res.technical_score || (res.header_analysis && res.header_analysis.score) || 0));
+      const link = Math.round((res.scores && res.scores.link_attachment !== undefined) ? res.scores.link_attachment : (res.link_score || (res.link_analysis && res.link_analysis.score) || 0));
+      const ai = Math.round((res.scores && res.scores.ai_intent !== undefined) ? res.scores.ai_intent : (res.ai_score || (res.ai_analysis && res.ai_analysis.ai_risk_score) || 0));
 
       document.getElementById('bar-tech').style.width = `${tech}%`;
       document.getElementById('bar-tech-val').textContent = `${tech}/100`;
@@ -1488,14 +1548,14 @@
           <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
             <span class="text-[11px] font-mono text-slate-500 uppercase tracking-wider font-semibold">Glass-Box Forensic Signals (${indicators.length})</span>
             <button id="copy-json-report-btn" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-semibold flex items-center gap-1.5 transition">
-              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
               <span id="copy-btn-text">Copy JSON Report</span>
             </button>
           </div>
         `;
 
         if (!indicators.length) {
-          container.innerHTML = topBar + `<div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs flex items-center gap-2"><i data-lucide="check-circle" class="w-4 h-4"></i> No suspicious indicators detected. Email passed all cryptographic and AI checks.</div>`;
+          container.innerHTML = topBar + `<div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> No suspicious indicators detected. Email passed all cryptographic and AI checks.</div>`;
         } else {
           container.innerHTML = topBar + `<div class="space-y-2">` + indicators.map(ind => {
             const sev = ind.severity || 'Medium';
@@ -1675,12 +1735,12 @@
         list.innerHTML = `
           <div class="py-12 px-4 text-center text-slate-500 space-y-3">
             <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
-              <i data-lucide="mail" class="w-6 h-6"></i>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
             </div>
             <h4 class="text-sm font-bold text-slate-800 dark:text-slate-200">No Connected Mailboxes</h4>
             <p class="text-xs text-slate-500 max-w-sm mx-auto">Connect your Gmail or IMAP account using encrypted credentials to monitor incoming emails.</p>
             <button onclick="document.getElementById('mailbox-modal').classList.remove('hidden')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 mt-2">
-              <i data-lucide="plus" class="w-4 h-4"></i> Connect Mailbox
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Connect Mailbox
             </button>
           </div>
         `;
@@ -1742,9 +1802,11 @@
         const data = await res.json();
         state.blacklist = data.domains || [];
         renderSecurity();
+        updateSecurityPostureUI();
       } catch (e) {
         state.blacklist = [];
         renderSecurity();
+        updateSecurityPostureUI();
       }
     }
 
@@ -1759,7 +1821,7 @@
             </div>
             <p class="text-[11px] font-mono text-slate-500 mt-1 truncate">${escapeHtml(r.code)}</p>
           </div>
-          <button data-rule-toggle="${r.id}" class="w-10 h-5 rounded-full transition relative shrink-0 ${r.enabled ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'}">
+          <button onclick="toggleDetectionRule('${r.id}')" class="w-10 h-5 rounded-full transition relative shrink-0 ${r.enabled ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'}">
             <span class="block w-3.5 h-3.5 rounded-full bg-white shadow transform transition ${r.enabled ? 'translate-x-5' : 'translate-x-1'}"></span>
           </button>
         </div>`).join('');
@@ -1775,7 +1837,7 @@
               <p class="text-[11px] text-slate-500 truncate">${escapeHtml(item.reason || 'Custom blocked threat domain')}</p>
             </div>
             <button onclick="deleteBlacklistDomain(${item.id})" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 transition" title="Remove">
-              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
             </button>
           </div>`).join('');
       }
@@ -2223,19 +2285,19 @@
 <!-- Mobile Bottom Navigation Bar (< 768px screens) -->
   <nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-darkCard/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-4 py-2 flex items-center justify-around shadow-lg">
     <button onclick="switchView('dashboard')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
-      <i data-lucide="layout-grid" class="w-5 h-5"></i>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
       <span>Overview</span>
     </button>
     <button onclick="switchView('scanner')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
-      <i data-lucide="scan-search" class="w-5 h-5"></i>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>
       <span>Scanner</span>
     </button>
     <button onclick="switchView('inbox')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
-      <i data-lucide="inbox" class="w-5 h-5"></i>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
       <span>Inbox</span>
     </button>
     <button onclick="switchView('security')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
-      <i data-lucide="shield" class="w-5 h-5"></i>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
       <span>Security</span>
     </button>
   </nav>
