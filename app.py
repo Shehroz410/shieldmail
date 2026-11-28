@@ -141,6 +141,14 @@ def get_base_url() -> str:
 def index():
     return render_template("index.html")
 
+@app.route("/privacy")
+def privacy():
+    return render_template("privacy.html")
+
+@app.route("/terms")
+def terms():
+    return render_template("terms.html")
+
 # ----------------- Dual Authentication API -----------------
 @app.route("/api/auth/register", methods=["POST"])
 def auth_register():

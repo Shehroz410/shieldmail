@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — ShieldMail AI</title>
+  <link rel="icon" type="image/png" href="/static/img/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 min-h-screen antialiased flex flex-col font-sans">
+  
+  <!-- Navigation Header -->
+  <header class="border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur sticky top-0 z-30 px-6 py-4">
+    <div class="max-w-4xl mx-auto flex items-center justify-between">
+      <a href="/" class="flex items-center gap-3">
+        <img src="/static/img/logo.png" alt="ShieldMail" class="w-8 h-8 rounded-lg bg-white border border-slate-200 shadow-sm" />
+        <span class="font-bold text-lg text-slate-900 dark:text-white">ShieldMail <span class="text-blue-600 text-sm font-semibold">AI</span></span>
+      </a>
+      <a href="/" class="text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 flex items-center gap-1.5 transition">
+        &larr; Back to App
+      </a>
+    </div>
+  </header>
+
+  <!-- Content Container -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-6 py-12 space-y-8">
+    <div class="space-y-2 border-b border-slate-200 dark:border-slate-800 pb-6">
+      <span class="px-2.5 py-1 text-[11px] font-mono font-semibold rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">Official Legal Policy</span>
+      <h1 class="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">Privacy Policy</h1>
+      <p class="text-xs text-slate-500 font-mono">Last Updated &amp; Effective Date: November 29, 2026</p>
+    </div>
+
+    <!-- Mandatory Google Limited Use Alert Callout -->
+    <div class="p-5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 space-y-2">
+      <div class="flex items-center gap-2 text-blue-800 dark:text-blue-300 font-bold text-sm">
+        <svg class="w-5 h-5 text-blue-600 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+        Google API Services User Data Policy Compliance
+      </div>
+      <p class="text-xs text-blue-900 dark:text-blue-200 leading-relaxed">
+        <strong>ShieldMail’s use and transfer of information received from Google APIs to any other app will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer" class="underline font-semibold hover:text-blue-600">Google API Services User Data Policy</a>, including the Limited Use requirements.</strong>
+      </p>
+    </div>
+
+    <section class="space-y-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white">1. Introduction</h2>
+      <p>
+        ShieldMail AI (&ldquo;ShieldMail&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;), hosted at <code class="font-mono text-blue-600">shieldmail.alnyro.com</code>, operates an advanced cybersecurity threat detection platform designed to protect users against phishing attacks, business email compromise (BEC), quishing (QR phishing), and malicious link redirects. We take the privacy and confidentiality of your email data with the highest standards of security.
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">2. Information We Collect</h2>
+      <ul class="list-disc pl-5 space-y-1.5 text-xs">
+        <li><strong>Account Profile Information:</strong> When you connect via Google OAuth or Microsoft Entra ID, we receive basic identity information such as your name, email address, and profile avatar URL to identify your security session.</li>
+        <li><strong>Email Metadata &amp; Headers:</strong> When you connect your mailbox or scan an email, we process RFC 822 email headers (Sender, From, To, Reply-To, Return-Path, Received hops, SPF/DKIM/DMARC authentication results) to detect impersonation.</li>
+        <li><strong>Hyperlinks &amp; Attachment Metadata:</strong> We extract URL links and attachment signatures (SHA-256 hash, MIME type, QR code matrix) to perform safe threat verification via Google Safe Browsing and heuristic engines.</li>
+      </ul>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">3. Zero-Body Storage Architecture</h2>
+      <p>
+        ShieldMail enforces a strict <strong>Zero-Body Storage Architecture</strong>. Email body contents are processed ephemerally in-memory during threat evaluation and are <strong>never written to permanent persistent databases</strong>. Only the threat score, matched security rules, and anonymized headers are retained in the scan audit log.
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">4. How We Use Google Workspace &amp; Gmail Data</h2>
+      <p>
+        When you connect your Gmail account, ShieldMail requests the restricted <code class="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded text-blue-600">https://www.googleapis.com/auth/gmail.readonly</code> scope. We strictly use this access for:
+      </p>
+      <ul class="list-disc pl-5 space-y-1.5 text-xs">
+        <li>Reading incoming message headers and content solely to score security threats and alert you of phishing campaigns.</li>
+        <li>Pre-fetching suspicious email summaries into your private Live Inbox view.</li>
+      </ul>
+      <p class="font-semibold text-slate-900 dark:text-white text-xs mt-2">
+        We DO NOT:
+      </p>
+      <ul class="list-disc pl-5 space-y-1.5 text-xs">
+        <li>We <strong>NEVER sell</strong> user data or email contents to third parties, data brokers, or advertisers.</li>
+        <li>We <strong>NEVER use</strong> your email data to train generalized machine learning or artificial intelligence models.</li>
+        <li>We <strong>NEVER display</strong> targeted advertisements based on your email contents.</li>
+        <li>Humans are not permitted to read your email data unless you explicitly request customer support assistance or required by applicable law.</li>
+      </ul>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">5. Cryptographic Security &amp; Token Encryption</h2>
+      <p>
+        All mailbox credentials and OAuth refresh tokens are encrypted at rest using <strong>AES-256-GCM Envelope Encryption</strong> with randomly generated Data Encryption Keys (DEKs) protected by a Master Key Encryption Key (KEK). All network traffic is strictly transmitted over TLS 1.3 encryption with HTTP Strict Transport Security (HSTS).
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">6. Data Retention &amp; User Deletion Rights</h2>
+      <p>
+        You retain full ownership of your data at all times. You can disconnect your mailbox at any time directly from the application interface or by revoking permissions in your Google Security settings (<a href="https://myaccount.google.com/permissions" target="_blank" class="text-blue-600 underline">Google Account Permissions</a>). Disconnecting immediately deletes the stored encrypted tokens from our servers.
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">7. Contact Information</h2>
+      <p>
+        If you have any questions regarding this Privacy Policy or wish to exercise data rights, please contact our security team:
+      </p>
+      <div class="p-4 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-xs space-y-1">
+        <p><strong>Organization:</strong> Alnyro Cyber Security Labs / ShieldMail AI</p>
+        <p><strong>Domain:</strong> shieldmail.alnyro.com</p>
+        <p><strong>Security Inquiries:</strong> security@alnyro.com</p>
+        <p><strong>Support:</strong> support@alnyro.com</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 dark:border-slate-800 py-6 text-center text-xs text-slate-400">
+    &copy; 2026 ShieldMail AI. All rights reserved. &bull; <a href="/terms" class="hover:text-blue-600 transition underline">Terms of Service</a> &bull; <a href="/privacy" class="hover:text-blue-600 transition underline">Privacy Policy</a>
+  </footer>
+</body>
+</html>

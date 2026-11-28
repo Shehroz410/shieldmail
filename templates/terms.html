@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Terms of Service — ShieldMail AI</title>
+  <link rel="icon" type="image/png" href="/static/img/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 min-h-screen antialiased flex flex-col font-sans">
+  
+  <!-- Navigation Header -->
+  <header class="border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur sticky top-0 z-30 px-6 py-4">
+    <div class="max-w-4xl mx-auto flex items-center justify-between">
+      <a href="/" class="flex items-center gap-3">
+        <img src="/static/img/logo.png" alt="ShieldMail" class="w-8 h-8 rounded-lg bg-white border border-slate-200 shadow-sm" />
+        <span class="font-bold text-lg text-slate-900 dark:text-white">ShieldMail <span class="text-blue-600 text-sm font-semibold">AI</span></span>
+      </a>
+      <a href="/" class="text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 flex items-center gap-1.5 transition">
+        &larr; Back to App
+      </a>
+    </div>
+  </header>
+
+  <!-- Content Container -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-6 py-12 space-y-8">
+    <div class="space-y-2 border-b border-slate-200 dark:border-slate-800 pb-6">
+      <span class="px-2.5 py-1 text-[11px] font-mono font-semibold rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">Official Legal Agreement</span>
+      <h1 class="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">Terms of Service</h1>
+      <p class="text-xs text-slate-500 font-mono">Last Updated &amp; Effective Date: November 29, 2026</p>
+    </div>
+
+    <section class="space-y-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white">1. Agreement to Terms</h2>
+      <p>
+        By accessing or using the ShieldMail AI cybersecurity web application located at <code class="font-mono text-blue-600">shieldmail.alnyro.com</code> (&ldquo;Service&rdquo;), provided by Alnyro (&ldquo;Company&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;), you agree to be bound by these Terms of Service (&ldquo;Terms&rdquo;). If you do not agree to these Terms, you may not access or use the Service.
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">2. Description of the Service</h2>
+      <p>
+        ShieldMail AI provides automated cybersecurity analysis tools designed to detect email threats, including but not limited to phishing, business email compromise (BEC), quishing (QR code phishing), brand impersonation, and malicious URL redirects. The Service connects with third-party email providers via official APIs (such as Google Workspace and Microsoft Graph) or universal IMAP SSL protocols.
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">3. User Accounts &amp; Mailbox Permissions</h2>
+      <p>
+        When you connect an email account (Gmail, Outlook, or custom IMAP), you grant ShieldMail AI authorization to access and read message metadata and contents solely for security evaluation purposes. You represent and warrant that you are the authorized owner or administrator of any mailbox connected to the Service.
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">4. Acceptable Use Policy</h2>
+      <p>You agree not to use the Service to:</p>
+      <ul class="list-disc pl-5 space-y-1.5 text-xs">
+        <li>Violate any applicable national or international laws or regulations.</li>
+        <li>Scan emails or mailboxes for which you do not possess express authorization.</li>
+        <li>Attempt to reverse-engineer, decompile, or compromise the security architecture or API endpoints of the Service.</li>
+        <li>Bypass rate limits, security controls, or authentication mechanisms.</li>
+      </ul>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">5. Disclaimer of Security Warranties</h2>
+      <p>
+        THE SERVICE IS PROVIDED ON AN &ldquo;AS-IS&rdquo; AND &ldquo;AS-AVAILABLE&rdquo; BASIS. While ShieldMail AI utilizes state-of-the-art machine learning, Google Safe Browsing, and deterministic rule engines, no automated threat detection system can guarantee 100% prevention of all cyber attacks, zero-day exploits, or false positives/negatives. The Service is intended as a defense-in-depth tool and should not be used as the sole determinant of enterprise cybersecurity.
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">6. Limitation of Liability</h2>
+      <p>
+        TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL SHIELDMAIL AI, ALNYRO, OR ITS DIRECTORS, EMPLOYEES, OR AGENTS BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES ARISING FROM OR RELATED TO YOUR USE OF THE SERVICE, INCLUDING LOSS OF DATA, SECURITY BREACHES, OR SYSTEM DOWNTIME.
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">7. Termination</h2>
+      <p>
+        We reserve the right to suspend or terminate your access to the Service at our sole discretion, without prior notice, for conduct that violates these Terms or harms other users or the security of our platform. You may terminate your use of the Service at any time by disconnecting your mailbox.
+      </p>
+
+      <h2 class="text-lg font-bold text-slate-900 dark:text-white pt-4">8. Contact Us</h2>
+      <p>
+        For inquiries regarding these Terms of Service, please contact:
+      </p>
+      <div class="p-4 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-xs space-y-1">
+        <p><strong>Organization:</strong> Alnyro Cyber Security Labs / ShieldMail AI</p>
+        <p><strong>Domain:</strong> shieldmail.alnyro.com</p>
+        <p><strong>Legal &amp; Compliance:</strong> legal@alnyro.com</p>
+        <p><strong>General Support:</strong> support@alnyro.com</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 dark:border-slate-800 py-6 text-center text-xs text-slate-400">
+    &copy; 2026 ShieldMail AI. All rights reserved. &bull; <a href="/terms" class="hover:text-blue-600 transition underline">Terms of Service</a> &bull; <a href="/privacy" class="hover:text-blue-600 transition underline">Privacy Policy</a>
+  </footer>
+</body>
+</html>
