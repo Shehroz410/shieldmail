@@ -23,8 +23,35 @@ from scanner.live_inbox import (
     fetch_gmail_api_messages, fetch_microsoft_graph_messages
 )
 
+from werkzeug.middleware.proxy_fix import ProxyFix
+
 app = Flask(__name__, static_folder="static", template_folder="templates")
 app.config.from_object(Config)
+
+# Reverse proxy header support for Vercel, Cloudflare, custom domains
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1, x_prefix=1)
+
+def get_clean_env(name: str, default: str = "") -> str:
+    val = os.environ.get(name, default)
+    if val:
+        val = val.strip().strip("'").strip('"').strip()
+    return val or default
+
+def get_google_client_id() -> str:
+    return (
+        get_clean_env("GOOGLE_CLIENT_ID")
+        or get_clean_env("GOOGLE_OAUTH_CLIENT_ID")
+        or get_clean_env("G_CLIENT_ID")
+        or getattr(Config, "GOOGLE_CLIENT_ID", "")
+    )
+
+def get_google_client_secret() -> str:
+    return (
+        get_clean_env("GOOGLE_CLIENT_SECRET")
+        or get_clean_env("GOOGLE_OAUTH_CLIENT_SECRET")
+        or get_clean_env("G_CLIENT_SECRET")
+        or getattr(Config, "GOOGLE_CLIENT_SECRET", "")
+    )
 
 # Ensure database tables and schema migrations exist
 init_db()
@@ -92,14 +119,15 @@ def serve_favicon():
 # ----------------- Core Views & Host Detection -----------------
 def get_base_url() -> str:
     """
-    Dynamically builds the public root URL respecting X-Forwarded-Proto and X-Forwarded-Host,
-    compatible with Vercel and custom domains (e.g., https://shieldmail.alnyro.com and https://shieldmail-tau.vercel.app).
+    Dynamically builds the public root URL respecting ProxyFix, X-Forwarded-Proto,
+    and X-Forwarded-Host. Works seamlessly on https://shieldmail.alnyro.com,
+    https://shieldmail-tau.vercel.app, and localhost.
     """
     proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip() or request.scheme
     host = request.headers.get("X-Forwarded-Host", "").split(",")[0].strip() or request.host
     if "vercel.app" in host or "alnyro.com" in host or request.is_secure:
         proto = "https"
-    return f"{proto}://{host}"
+    return f"{proto}://{host}".rstrip("/")
 
 @app.route("/")
 def index():
@@ -174,14 +202,17 @@ def auth_login():
 def auth_config():
     """Returns public configurations. Private secrets are NEVER exposed."""
     base = get_base_url()
+    client_id = get_google_client_id()
     from database import is_postgres
     return jsonify({
-        "google_client_id": Config.GOOGLE_CLIENT_ID,
-        "google_oauth_enabled": bool(Config.GOOGLE_CLIENT_ID),
+        "google_client_id": client_id,
+        "google_oauth_enabled": bool(client_id),
         "microsoft_client_id": Config.MICROSOFT_CLIENT_ID,
         "microsoft_oauth_enabled": bool(Config.MICROSOFT_CLIENT_ID),
         "base_url": base,
-        "google_callback_url": f"{base}/api/auth/google/mailbox/callback",
+        "google_login_url": f"{base}/api/auth/google/login",
+        "google_callback_url": f"{base}/api/auth/google/callback",
+        "google_mailbox_callback_url": f"{base}/api/auth/google/mailbox/callback",
         "forward_scan_address": Config.FORWARD_SCAN_ADDRESS,
         "gemini_active": bool(Config.GEMINI_API_KEY),
         "safe_browsing_active": bool(Config.SAFE_BROWSING_API_KEY),
@@ -190,12 +221,87 @@ def auth_config():
         "gemini_model": Config.GEMINI_MODEL
     })
 
+@app.route("/api/auth/google/login", methods=["GET"])
+def google_web_login():
+    """Direct 1-Click OAuth 2.0 Web redirect for identity authentication."""
+    client_id = get_google_client_id()
+    if not client_id:
+        return redirect("/?auth_error=google_client_id_missing#auth")
+    
+    redirect_uri = f"{get_base_url()}/api/auth/google/callback"
+    params = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "access_type": "online",
+        "prompt": "select_account"
+    }
+    auth_url = f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}"
+    return redirect(auth_url)
+
+@app.route("/api/auth/google/callback", methods=["GET"])
+def google_web_callback():
+    """Handles OAuth 2.0 callback for 1-click identity login."""
+    code = request.args.get("code")
+    error = request.args.get("error")
+    if error or not code:
+        return redirect("/?auth_error=cancelled")
+
+    client_id = get_google_client_id()
+    client_secret = get_google_client_secret()
+    redirect_uri = f"{get_base_url()}/api/auth/google/callback"
+    try:
+        import requests
+        token_res = requests.post("https://oauth2.googleapis.com/token", data={
+            "code": code,
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "redirect_uri": redirect_uri,
+            "grant_type": "authorization_code"
+        }, timeout=8)
+
+        if token_res.status_code != 200:
+            return redirect("/?auth_error=token_exchange_failed")
+
+        tokens = token_res.json()
+        access_token = tokens.get("access_token")
+        id_token_str = tokens.get("id_token")
+
+        user_info = {}
+        if id_token_str:
+            v_res = requests.get(f"https://oauth2.googleapis.com/tokeninfo?id_token={id_token_str}", timeout=5)
+            if v_res.status_code == 200:
+                user_info = v_res.json()
+        if not user_info and access_token:
+            u_res = requests.get(f"https://www.googleapis.com/oauth2/v1/userinfo?access_token={access_token}", timeout=5)
+            if u_res.status_code == 200:
+                user_info = u_res.json()
+
+        email = user_info.get("email")
+        if not email:
+            return redirect("/?auth_error=no_email_returned")
+
+        google_id = user_info.get("sub") or user_info.get("id", f"gid_{email}")
+        name = user_info.get("name") or email.split("@")[0].title()
+        avatar_url = user_info.get("picture", "")
+
+        from database import get_or_create_google_user
+        user = get_or_create_google_user(email=email, google_id=google_id, name=name, avatar_url=avatar_url)
+        session["user_id"] = user["id"]
+        session["user_email"] = user["email"]
+        session["user_name"] = user["name"]
+        session["role"] = user.get("role", "analyst")
+        session.permanent = True
+        return redirect("/?auth_success=google")
+    except Exception as e:
+        return redirect(f"/?auth_error={urllib.parse.quote(str(e))}")
+
 @app.route("/api/auth/google", methods=["POST"])
 def auth_google():
     """
-    App Login (Identity Layer Only).
+    App Login (Identity Layer Only via GIS).
     Verifies OpenID Connect token (`openid email profile` only).
-    Never requests inbox read scopes on initial sign-up!
     """
     data = request.get_json() or {}
     token = data.get("id_token") or data.get("credential")
@@ -206,13 +312,14 @@ def auth_google():
             "error": "Google ID token (credential) is required."
         }), 400
 
+    client_id = get_google_client_id()
     try:
         import requests
         verify_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={token}"
         res = requests.get(verify_url, timeout=5)
         if res.status_code == 200:
             tinfo = res.json()
-            if Config.GOOGLE_CLIENT_ID and tinfo.get("aud") != Config.GOOGLE_CLIENT_ID:
+            if client_id and tinfo.get("aud") != client_id:
                 return jsonify({
                     "success": False,
                     "error": "Google token audience mismatch."
@@ -285,12 +392,13 @@ def auth_me():
 @app.route("/api/auth/google/mailbox/url", methods=["GET"])
 def google_mailbox_oauth_url():
     """Generates incremental OAuth URL requesting gmail.readonly scope."""
-    if not Config.GOOGLE_CLIENT_ID:
+    client_id = get_google_client_id()
+    if not client_id:
         return jsonify({"error": "Google OAuth is not configured on the server."}), 400
     
     redirect_uri = Config.GOOGLE_MAILBOX_REDIRECT_URI or f"{get_base_url()}/api/auth/google/mailbox/callback"
     params = {
-        "client_id": Config.GOOGLE_CLIENT_ID,
+        "client_id": client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
         "scope": "https://www.googleapis.com/auth/gmail.readonly email profile",
@@ -308,13 +416,15 @@ def google_mailbox_oauth_callback():
     if error or not code:
         return redirect("/?mailbox_error=cancelled#inbox")
 
+    client_id = get_google_client_id()
+    client_secret = get_google_client_secret()
     redirect_uri = Config.GOOGLE_MAILBOX_REDIRECT_URI or f"{get_base_url()}/api/auth/google/mailbox/callback"
     try:
         import requests
         token_res = requests.post("https://oauth2.googleapis.com/token", data={
             "code": code,
-            "client_id": Config.GOOGLE_CLIENT_ID,
-            "client_secret": Config.GOOGLE_CLIENT_SECRET,
+            "client_id": client_id,
+            "client_secret": client_secret,
             "redirect_uri": redirect_uri,
             "grant_type": "authorization_code"
         }, timeout=8)
