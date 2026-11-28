@@ -104,6 +104,21 @@
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 9999px; }
   </style>
+  <!-- Instant OAuth & Identity Pre-Hydration -->
+  <script>
+    try {
+      const _p = new URLSearchParams(window.location.search);
+      if (_p.get('auth_success') === 'google' && _p.get('email')) {
+        const _u = {
+          email: decodeURIComponent(_p.get('email')),
+          name: _p.get('name') ? decodeURIComponent(_p.get('name')) : decodeURIComponent(_p.get('email')).split('@')[0],
+          role: 'analyst',
+          auth_provider: 'google'
+        };
+        localStorage.setItem('shieldmail_user', JSON.stringify(_u));
+      }
+    } catch (_e) {}
+  </script>
 </head>
 <body class="bg-lightBg text-slate-800 dark:bg-darkBg dark:text-slate-100 min-h-screen transition-colors duration-200">
 
@@ -840,6 +855,23 @@
   </div>
 
   <!-- Toast -->
+    <!-- Confirm Reset Log Modal -->
+  <div id="confirm-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl text-center">
+      <div class="w-12 h-12 mx-auto rounded-full bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+      </div>
+      <div>
+        <h3 class="text-base font-bold text-slate-900 dark:text-white">Clear Audit Log?</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">This will permanently delete all recorded email scans from the database.</p>
+      </div>
+      <div class="flex items-center gap-3 pt-2">
+        <button id="cancel-clear-btn" class="flex-1 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition">Cancel</button>
+        <button id="confirm-clear-btn" class="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition">Clear Log</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="hidden fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-xl fade-up"></div>
 
   <script>
@@ -972,7 +1004,12 @@
       activeSubtab: 'flags',
       activeRange: 'weekly',
       inboxFilter: 'all',
-      user: null,             // Live from /api/auth/me
+      user: (() => {
+        try {
+          const c = localStorage.getItem('shieldmail_user');
+          return c ? JSON.parse(c) : null;
+        } catch (e) { return null; }
+      })(),             // Live from /api/auth/me
       authConfig: null,       // Live from /api/auth/config
       lastResult: null,       // Live from backend scan
       inbox: [],              // Live from /api/inbox
@@ -2336,24 +2373,36 @@
       });
 
       // Clear History Modal
-      document.getElementById('clear-history-trigger').addEventListener('click', () => {
-        document.getElementById('confirm-modal').classList.remove('hidden');
-      });
-      document.getElementById('cancel-clear-btn').addEventListener('click', () => {
-        document.getElementById('confirm-modal').classList.add('hidden');
-      });
-      document.getElementById('confirm-clear-btn').addEventListener('click', async () => {
-        try {
-          await fetch("/api/history/clear", { method: "POST" });
-          document.getElementById('confirm-modal').classList.add('hidden');
-          state.history = [];
-          renderHistory();
-          showToast("Scan audit log reset successfully.");
-          loadStats();
-        } catch (e) {
-          showToast("Error clearing history.");
-        }
-      });
+      const clrTrigger = document.getElementById('clear-history-trigger');
+      if (clrTrigger) {
+        clrTrigger.addEventListener('click', () => {
+          const cm = document.getElementById('confirm-modal');
+          if (cm) cm.classList.remove('hidden');
+        });
+      }
+      const clrCancel = document.getElementById('cancel-clear-btn');
+      if (clrCancel) {
+        clrCancel.addEventListener('click', () => {
+          const cm = document.getElementById('confirm-modal');
+          if (cm) cm.classList.add('hidden');
+        });
+      }
+      const clrConfirm = document.getElementById('confirm-clear-btn');
+      if (clrConfirm) {
+        clrConfirm.addEventListener('click', async () => {
+          try {
+            await fetch("/api/history/clear", { method: "POST" });
+            const cm = document.getElementById('confirm-modal');
+            if (cm) cm.classList.add('hidden');
+            state.history = [];
+            renderHistory();
+            showToast("Scan audit log reset successfully.");
+            loadStats();
+          } catch (e) {
+            showToast("Error clearing history.");
+          }
+        });
+      }
 
       document.getElementById('history-search').addEventListener('input', renderHistory);
 
