@@ -43,6 +43,7 @@ def init_db():
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT,
         email TEXT UNIQUE NOT NULL,
         password_hash TEXT,
         salt TEXT,
@@ -121,6 +122,7 @@ def init_db():
 
     # Ensure schema migrations if tables already existed with older schemas
     migrations = [
+        ("users", "ALTER TABLE users ADD COLUMN username TEXT"),
         ("users", "ALTER TABLE users ADD COLUMN email TEXT"),
         ("users", "ALTER TABLE users ADD COLUMN salt TEXT"),
         ("users", "ALTER TABLE users ADD COLUMN name TEXT"),
