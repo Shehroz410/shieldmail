@@ -110,13 +110,16 @@
     try {
       const _p = new URLSearchParams(window.location.search);
       if ((_p.get('auth_success') === 'google' || _p.get('mailbox_connected')) && _p.get('email')) {
+        const _em = decodeURIComponent(_p.get('email'));
+        const _nm = _p.get('name') ? decodeURIComponent(_p.get('name')) : _em.split('@')[0];
         const _u = {
-          email: decodeURIComponent(_p.get('email')),
-          name: _p.get('name') ? decodeURIComponent(_p.get('name')) : decodeURIComponent(_p.get('email')).split('@')[0],
+          email: _em,
+          name: _nm,
           role: 'analyst',
           auth_provider: 'google'
         };
         localStorage.setItem('shieldmail_user', JSON.stringify(_u));
+        localStorage.setItem('shieldmail_mailbox', JSON.stringify({ email: _em, name: _nm, provider: 'gmail_oauth', connected: true }));
       }
     } catch (_e) {}
   </script>
@@ -960,6 +963,12 @@
           return c ? JSON.parse(c) : null;
         } catch (e) { return null; }
       })(),             // Live from /api/auth/me
+      mailbox: (() => {
+        try {
+          const m = localStorage.getItem('shieldmail_mailbox');
+          return m ? JSON.parse(m) : null;
+        } catch (e) { return null; }
+      })(),
       authConfig: null,       // Live from /api/auth/config
       lastResult: null,       // Live from backend scan
       inbox: [],              // Live from /api/inbox
@@ -1129,10 +1138,15 @@
     async function handleLogout() {
       try {
         await fetch("/api/auth/logout", { method: "POST" });
+        try { await fetch("/api/inbox/disconnect", { method: "POST" }); } catch (e) {}
         state.user = null;
+        state.mailbox = null;
+        state.inbox = [];
         try { localStorage.removeItem('shieldmail_user'); } catch (e) {}
+        try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
         updateAuthUI();
         showToast("Signed out successfully.");
+        loadInbox();
         loadHistory();
         loadStats();
       } catch (e) {}
@@ -1809,29 +1823,48 @@
     // -------------------------------------------------------------
     // LIVE INBOX VIEW (Live from /api/inbox)
     // -------------------------------------------------------------
-    async function loadInbox() {
+    async function loadInbox(forceSync = false) {
+      // Optimistic instant UI from state/localStorage
+      const dot = document.getElementById('inbox-status-dot');
+      const label = document.getElementById('inbox-account-label');
+      if (state.mailbox && state.mailbox.email) {
+        if (dot && label) {
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+          label.textContent = `${state.mailbox.email} (monitored)`;
+          label.className = 'font-mono text-emerald-600 dark:text-emerald-400';
+        }
+      }
+
       try {
-        const res = await fetch("/api/inbox");
+        const url = forceSync ? "/api/inbox?force_sync=1" : "/api/inbox";
+        const res = await fetch(url);
         const data = await res.json();
         state.inbox = data.emails || [];
-        const isConnected = data.connected || false;
+        const isConnected = Boolean(data.connected || (data.mailboxes && data.mailboxes.length));
 
-        const dot = document.getElementById('inbox-status-dot');
-        const label = document.getElementById('inbox-account-label');
         if (isConnected) {
-          dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-          const mbEmail = (data.mailboxes && data.mailboxes.length) ? data.mailboxes[0].email : (state.user ? state.user.email : '');
-          label.textContent = mbEmail ? `${mbEmail} (${data.count} emails)` : `${data.count} emails monitored`;
-          label.className = 'font-mono text-emerald-600 dark:text-emerald-400';
-        } else {
-          dot.className = 'w-2 h-2 rounded-full bg-slate-400';
-          label.textContent = 'Not connected';
-          label.className = 'font-mono text-slate-500';
+          const mbEmail = (data.mailboxes && data.mailboxes.length) ? data.mailboxes[0].email : (state.mailbox ? state.mailbox.email : (state.user ? state.user.email : 'Gmail Account'));
+          state.mailbox = { email: mbEmail, connected: true, provider: 'gmail_oauth' };
+          try { localStorage.setItem('shieldmail_mailbox', JSON.stringify(state.mailbox)); } catch (e) {}
+        } else if (!state.mailbox) {
+          try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
+        }
+
+        if (dot && label) {
+          if (isConnected || state.mailbox) {
+            dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+            const displayEmail = (data.mailboxes && data.mailboxes.length) ? data.mailboxes[0].email : (state.mailbox ? state.mailbox.email : (state.user ? state.user.email : ''));
+            label.textContent = displayEmail ? `${displayEmail} (${state.inbox.length} emails)` : `${state.inbox.length} emails monitored`;
+            label.className = 'font-mono text-emerald-600 dark:text-emerald-400';
+          } else {
+            dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+            label.textContent = 'Not connected';
+            label.className = 'font-mono text-slate-500';
+          }
         }
         renderInbox();
       } catch (e) {
-        state.inbox = [];
-        renderInbox();
+        if (!state.inbox.length) renderInbox();
       }
     }
 
@@ -1851,18 +1884,34 @@
       });
 
       if (!items.length) {
-        list.innerHTML = `
-          <div class="py-12 px-4 text-center text-slate-500 space-y-3">
-            <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+        const isConn = Boolean(state.mailbox || (state.user && state.user.auth_provider === 'google'));
+        if (isConn) {
+          list.innerHTML = `
+            <div class="py-12 px-4 text-center text-slate-500 space-y-3">
+              <div class="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              </div>
+              <h4 class="text-sm font-bold text-slate-800 dark:text-slate-200">Mailbox Protected & Monitored</h4>
+              <p class="text-xs text-slate-500 max-w-sm mx-auto">Active protection enabled. No threat emails in this filter.</p>
+              <button onclick="loadInbox(true)" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 mt-2">
+                Sync Live Inbox
+              </button>
             </div>
-            <h4 class="text-sm font-bold text-slate-800 dark:text-slate-200">No Connected Mailboxes</h4>
-            <p class="text-xs text-slate-500 max-w-sm mx-auto">Connect your Gmail or IMAP account using encrypted credentials to monitor incoming emails.</p>
-            <button onclick="document.getElementById('mailbox-modal').classList.remove('hidden')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 mt-2">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Connect Mailbox
-            </button>
-          </div>
-        `;
+          `;
+        } else {
+          list.innerHTML = `
+            <div class="py-12 px-4 text-center text-slate-500 space-y-3">
+              <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              </div>
+              <h4 class="text-sm font-bold text-slate-800 dark:text-slate-200">No Connected Mailboxes</h4>
+              <p class="text-xs text-slate-500 max-w-sm mx-auto">Connect your Gmail or IMAP account using encrypted credentials to monitor incoming emails.</p>
+              <button onclick="document.getElementById('mailbox-modal').classList.remove('hidden')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 mt-2">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Connect Mailbox
+              </button>
+            </div>
+          `;
+        }
         renderAllIcons();
         return;
       }
@@ -2316,22 +2365,27 @@
       scheduleChartInit();
       // Check URL parameters for OAuth 2.0 / Mailbox returns
       const urlParams = new URLSearchParams(window.location.search);
+      const isMailboxReturn = Boolean(urlParams.get('mailbox_connected') || window.location.hash === '#inbox');
       if (urlParams.get('mailbox_connected') || urlParams.get('auth_success')) {
         const userEmail = urlParams.get('email');
         const userName = urlParams.get('name');
         if (userEmail) {
+          const _decEmail = decodeURIComponent(userEmail);
+          const _decName = userName ? decodeURIComponent(userName) : _decEmail.split('@')[0];
           state.user = {
-            email: decodeURIComponent(userEmail),
-            name: userName ? decodeURIComponent(userName) : decodeURIComponent(userEmail).split('@')[0],
+            email: _decEmail,
+            name: _decName,
             role: 'analyst',
             auth_provider: 'google'
           };
-          try { localStorage.setItem('shieldmail_user', JSON.stringify(state.user)); } catch (e) {}
+          state.mailbox = { email: _decEmail, name: _decName, provider: 'gmail_oauth', connected: true };
+          try {
+            localStorage.setItem('shieldmail_user', JSON.stringify(state.user));
+            localStorage.setItem('shieldmail_mailbox', JSON.stringify(state.mailbox));
+          } catch (e) {}
           updateAuthUI();
         }
         showToast("Mailbox connected successfully!");
-        switchView('inbox');
-        loadInbox();
         window.history.replaceState({}, document.title, window.location.pathname + '#inbox');
       } else if (urlParams.get('mailbox_error') || urlParams.get('auth_error')) {
         const err = urlParams.get('mailbox_error') || urlParams.get('auth_error');
@@ -2344,7 +2398,13 @@
       loadStats();
       loadHistory();
       loadBlacklist();
-      switchView('dashboard');
+
+      if (isMailboxReturn) {
+        switchView('inbox');
+      } else {
+        const initialView = (window.location.hash || '').replace('#', '') || 'dashboard';
+        switchView(initialView);
+      }
 
       renderAllIcons();
     });

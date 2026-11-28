@@ -96,46 +96,55 @@ def detect_phishing_campaigns(emails_list: list) -> list[dict]:
 
     return campaigns
 
-def fetch_gmail_api_messages(access_token: str, limit: int = 15) -> dict:
-    """Fetches recent emails via official Google Gmail REST API."""
+def fetch_gmail_api_messages(access_token: str, limit: int = 8) -> dict:
+    """Fetches recent emails via official Google Gmail REST API with resilient timeouts."""
+    if not access_token:
+        return {"success": False, "error": "No access token provided."}
+
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
         url = f"https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults={limit}"
-        r = requests.get(url, headers=headers, timeout=8)
+        r = requests.get(url, headers=headers, timeout=4)
         if r.status_code != 200:
             return {"success": False, "error": f"Gmail API returned {r.status_code}: {r.text}"}
         
         msg_list = r.json().get("messages", [])
+        if not msg_list:
+            return {"success": True, "count": 0, "emails": [], "provider": "gmail_oauth"}
+
         fetched = []
         _LIVE_INBOX_STORE.clear()
 
-        for m_item in msg_list:
+        for m_item in msg_list[:limit]:
             mid = m_item.get("id")
-            m_res = requests.get(f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{mid}?format=raw", headers=headers, timeout=8)
-            if m_res.status_code == 200:
-                raw_b64 = m_res.json().get("raw", "")
-                import base64
-                raw_bytes = base64.urlsafe_b64decode(raw_b64.encode("utf-8"))
-                parsed = parse_eml_bytes(raw_bytes)
-                parsed.input_type = "gmail_oauth"
+            try:
+                m_res = requests.get(f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{mid}?format=raw", headers=headers, timeout=4)
+                if m_res.status_code == 200:
+                    raw_b64 = m_res.json().get("raw", "")
+                    import base64
+                    raw_bytes = base64.urlsafe_b64decode(raw_b64.encode("utf-8"))
+                    parsed = parse_eml_bytes(raw_bytes)
+                    parsed.input_type = "gmail_oauth"
 
-                item_id = f"gmail_{mid}"
-                _LIVE_INBOX_STORE[item_id] = {"parsed": parsed, "raw_bytes": raw_bytes}
-                snippet = parsed.body_text[:140].replace("\n", " ").strip() if parsed.body_text else "No preview text."
-                badges = assign_behavioral_badges(parsed)
+                    item_id = f"gmail_{mid}"
+                    _LIVE_INBOX_STORE[item_id] = {"parsed": parsed, "raw_bytes": raw_bytes}
+                    snippet = parsed.body_text[:140].replace("\n", " ").strip() if parsed.body_text else "No preview text."
+                    badges = assign_behavioral_badges(parsed)
 
-                fetched.append({
-                    "id": item_id,
-                    "sender": f"{parsed.sender_display_name} <{parsed.sender_address}>" if parsed.sender_display_name else parsed.sender_address,
-                    "reply_to": parsed.reply_to_address,
-                    "subject": parsed.subject or "(No Subject)",
-                    "date": parsed.date or "Recent",
-                    "snippet": snippet,
-                    "attachments": [att["filename"] for att in parsed.attachments],
-                    "links_count": len(parsed.urls),
-                    "badges": badges,
-                    "provider": "gmail_oauth"
-                })
+                    fetched.append({
+                        "id": item_id,
+                        "sender": f"{parsed.sender_display_name} <{parsed.sender_address}>" if parsed.sender_display_name else parsed.sender_address,
+                        "reply_to": parsed.reply_to_address,
+                        "subject": parsed.subject or "(No Subject)",
+                        "date": parsed.date or "Recent",
+                        "snippet": snippet,
+                        "attachments": [att["filename"] for att in parsed.attachments],
+                        "links_count": len(parsed.urls),
+                        "badges": badges,
+                        "provider": "gmail_oauth"
+                    })
+            except Exception:
+                continue
 
         return {"success": True, "count": len(fetched), "emails": fetched, "provider": "gmail_oauth"}
     except Exception as e:
