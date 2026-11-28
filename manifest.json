@@ -10,14 +10,14 @@
   "scope": "/",
   "icons": [
     {
-      "src": "/static/img/logo.jpg",
+      "src": "/static/img/logo.png",
       "sizes": "192x192",
-      "type": "image/jpeg"
+      "type": "image/png"
     },
     {
-      "src": "/static/img/logo.jpg",
+      "src": "/static/img/logo.png",
       "sizes": "512x512",
-      "type": "image/jpeg"
+      "type": "image/png"
     }
   ],
   "share_target": {

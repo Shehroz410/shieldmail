@@ -76,13 +76,18 @@ def serve_manifest():
 def serve_service_worker():
     return send_from_directory(BASE_DIR / "static", "sw.js", mimetype="application/javascript")
 
+@app.route("/logo.png")
 @app.route("/logo.jpg")
 def serve_logo():
-    return send_from_directory(BASE_DIR, "logo.jpg", mimetype="image/jpeg")
+    logo_file = "logo.png" if (BASE_DIR / "logo.png").exists() else "logo.jpg"
+    mime = "image/png" if logo_file.endswith(".png") else "image/jpeg"
+    return send_from_directory(BASE_DIR, logo_file, mimetype=mime)
 
 @app.route("/favicon.ico")
 def serve_favicon():
-    return send_from_directory(BASE_DIR, "logo.jpg", mimetype="image/jpeg")
+    logo_file = "logo.png" if (BASE_DIR / "logo.png").exists() else "logo.jpg"
+    mime = "image/png" if logo_file.endswith(".png") else "image/jpeg"
+    return send_from_directory(BASE_DIR, logo_file, mimetype=mime)
 
 # ----------------- Core Views -----------------
 @app.route("/")
