@@ -1059,9 +1059,14 @@
 
     async function loadAuthConfig() {
       try {
-        const res = await fetch("/api/auth/config");
-        state.authConfig = await res.json();
-        initGoogleSignIn();
+        const res = await fetch("/api/auth/config?_t=" + Date.now(), { cache: "no-store" });
+        if (res.ok) {
+          const cfg = await res.json();
+          if (cfg && cfg.google_client_id) {
+            state.authConfig = cfg;
+            initGoogleSignIn();
+          }
+        }
       } catch (e) {}
     }
 
@@ -1071,7 +1076,16 @@
       const alertBox = document.getElementById('google-missing-alert');
       const directBtn = document.getElementById('google-login-direct');
 
-      if (!state.authConfig || !state.authConfig.google_oauth_enabled) {
+      // Still fetching backend config - retry softly without flashing false warnings
+      if (!state.authConfig) {
+        if (gsiRetryCount < 15) {
+          gsiRetryCount++;
+          setTimeout(initGoogleSignIn, 200);
+        }
+        return;
+      }
+
+      if (!state.authConfig.google_oauth_enabled) {
         if (alertBox) alertBox.classList.remove('hidden');
         if (directBtn) directBtn.classList.add('opacity-50', 'pointer-events-none');
         return;
@@ -1080,26 +1094,28 @@
       if (alertBox) alertBox.classList.add('hidden');
       if (directBtn) directBtn.classList.remove('opacity-50', 'pointer-events-none');
 
-      if (window.google && google.accounts && google.accounts.id) {
+      if (window.google && google.accounts && google.accounts.id && state.authConfig.google_client_id) {
         try {
           google.accounts.id.initialize({
             client_id: state.authConfig.google_client_id,
             callback: handleGoogleCredentialResponse
           });
-          slot.innerHTML = '';
-          google.accounts.id.renderButton(slot, {
-            type: 'standard',
-            shape: 'rectangular',
-            theme: isDark() ? 'filled_black' : 'outline',
-            size: 'large',
-            logo_alignment: 'left',
-            width: 320,
-            text: 'continue_with'
-          });
+          if (slot) {
+            slot.innerHTML = '';
+            google.accounts.id.renderButton(slot, {
+              type: 'standard',
+              shape: 'rectangular',
+              theme: isDark() ? 'filled_black' : 'outline',
+              size: 'large',
+              logo_alignment: 'left',
+              width: 320,
+              text: 'continue_with'
+            });
+          }
         } catch (err) {
           console.warn('GIS error:', err);
         }
-      } else if (gsiRetryCount < 20) {
+      } else if (gsiRetryCount < 25) {
         gsiRetryCount++;
         setTimeout(initGoogleSignIn, 300);
       }
