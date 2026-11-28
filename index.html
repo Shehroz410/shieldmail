@@ -696,56 +696,29 @@
         </button>
       </div>
 
-      <!-- Auth Tabs -->
-      <div class="flex border-b border-slate-200 dark:border-slate-700 text-xs font-semibold">
-        <button id="tab-login-btn" class="flex-1 py-2 text-center border-b-2 border-blue-600 text-blue-600 dark:text-blue-400">Sign In</button>
-        <button id="tab-register-btn" class="flex-1 py-2 text-center text-slate-500 hover:text-slate-900 dark:hover:text-white">Create Account</button>
+      <!-- Clean 1-Click Google OAuth Slot -->
+      <div class="space-y-4 py-2">
+        <div class="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 text-xs text-slate-600 dark:text-slate-300 space-y-1">
+          <div class="font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Zero-Inbox Sign-In Security
+          </div>
+          <p class="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            ShieldMail uses Google OAuth 2.0 PKCE requesting profile identity only (<code class="font-mono text-blue-600 dark:text-blue-400">openid email profile</code>). No mailbox read permissions are ever requested on login.
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          <div id="google-btn-slot" class="flex justify-center min-h-[44px]"></div>
+          <div id="google-missing-alert" class="hidden p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-700 dark:text-amber-300 text-xs text-center">
+            Google Client ID is not configured on this host. Please set <code class="font-mono font-bold">GOOGLE_CLIENT_ID</code> in Vercel.
+          </div>
+        </div>
+
+        <div class="pt-2 text-center text-[11px] text-slate-400">
+          Secured by <span class="font-semibold text-slate-600 dark:text-slate-300">Google Identity Services</span> &bull; AES-256-GCM Session Protection
+        </div>
       </div>
-
-      <!-- Official Google Sign-In Slot -->
-      <div class="space-y-2">
-        <p class="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Fast 1-Click Sign In</p>
-        <div id="google-btn-slot" class="flex justify-center min-h-[44px]"></div>
-        <div id="google-missing-alert" class="hidden p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-700 dark:text-amber-300 text-xs">
-          Google OAuth is not configured on this host. Use Email &amp; Password below.
-        </div>
-      </div>
-
-      <div class="relative flex items-center">
-        <div class="flex-grow border-t border-slate-200 dark:border-slate-700"></div>
-        <span class="mx-3 text-[10px] font-mono text-slate-400">OR EMAIL &amp; PASSWORD</span>
-        <div class="flex-grow border-t border-slate-200 dark:border-slate-700"></div>
-      </div>
-
-      <!-- Email Login Form -->
-      <form id="email-login-form" class="space-y-3">
-        <div>
-          <label for="login-email-input" class="block text-xs font-medium text-slate-500 mb-1">Email</label>
-          <input id="login-email-input" type="email" placeholder="you@company.com" required class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500" />
-        </div>
-        <div>
-          <label for="login-pass-input" class="block text-xs font-medium text-slate-500 mb-1">Password</label>
-          <input id="login-pass-input" type="password" placeholder="Your password" required class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500" />
-        </div>
-        <button type="submit" id="login-submit-btn" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">Sign in with Email</button>
-      </form>
-
-      <!-- Email Register Form -->
-      <form id="email-register-form" class="space-y-3 hidden">
-        <div>
-          <label for="reg-name-input" class="block text-xs font-medium text-slate-500 mb-1">Full Name</label>
-          <input id="reg-name-input" type="text" placeholder="Ali Khan" required class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500" />
-        </div>
-        <div>
-          <label for="reg-email-input" class="block text-xs font-medium text-slate-500 mb-1">Email</label>
-          <input id="reg-email-input" type="email" placeholder="you@company.com" required class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500" />
-        </div>
-        <div>
-          <label for="reg-pass-input" class="block text-xs font-medium text-slate-500 mb-1">Password (Min 8 chars)</label>
-          <input id="reg-pass-input" type="password" placeholder="Create strong password" required minlength="8" class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500" />
-        </div>
-        <button type="submit" id="reg-submit-btn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">Create Account</button>
-      </form>
     </div>
   </div>
 
@@ -1173,22 +1146,59 @@
     }
 
     // -------------------------------------------------------------
-    // DASHBOARD METRICS & CHARTS (Live SQLite Telemetry)
+    // DASHBOARD METRICS & CHARTS (Live Telemetry & Resilient Init)
     // -------------------------------------------------------------
-    function initDashboardCharts() {
-      if (typeof Chart === 'undefined') return;
+    let chartRetryCount = 0;
+    function scheduleChartInit() {
+      if (typeof Chart !== 'undefined') {
+        initDashboardCharts();
+      } else if (chartRetryCount < 30) {
+        chartRetryCount++;
+        setTimeout(scheduleChartInit, 200);
+      }
+    }
+
+    function updateRateDonut(safe, susp, blocked) {
+      if (!rateDonutChart) return;
+      const total = (safe || 0) + (susp || 0) + (blocked || 0);
       const dark = isDark();
-      const gridColor = dark ? 'rgba(148, 163, 184, 0.1)' : 'rgba(15, 23, 42, 0.06)';
-      const tickColor = dark ? '#94A3B8' : '#64748B';
+      if (total === 0) {
+        rateDonutChart.data.labels = ['No Threat Data'];
+        rateDonutChart.data.datasets[0].data = [1];
+        rateDonutChart.data.datasets[0].backgroundColor = [dark ? '#1E293B' : '#E2E8F0'];
+        rateDonutChart.data.datasets[0].borderWidth = 0;
+        document.getElementById('donut-pct').textContent = '0%';
+      } else {
+        rateDonutChart.data.labels = ['Safe Verified', 'Suspicious Warning', 'Blocked Threats'];
+        rateDonutChart.data.datasets[0].data = [safe || 0, susp || 0, blocked || 0];
+        rateDonutChart.data.datasets[0].backgroundColor = ['#10B981', '#F59E0B', '#F43F5E'];
+        rateDonutChart.data.datasets[0].borderWidth = 2;
+        rateDonutChart.data.datasets[0].borderColor = dark ? '#121826' : '#FFFFFF';
+        const pct = Math.round(((blocked || 0) / total) * 100);
+        document.getElementById('donut-pct').textContent = `${pct}%`;
+      }
+      rateDonutChart.update();
+    }
+
+    function initDashboardCharts() {
+      if (typeof Chart === 'undefined') {
+        scheduleChartInit();
+        return;
+      }
+      const dark = isDark();
+      const gridColor = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
+      const tickColor = dark ? '#94A3B8' : '#475569';
 
       // 1. Overview Dual-Line Spline Chart
-      const oCtx = document.getElementById('overview-chart').getContext('2d');
+      const oCanvas = document.getElementById('overview-chart');
+      if (!oCanvas) return;
+      const oCtx = oCanvas.getContext('2d');
       if (overviewChart) overviewChart.destroy();
       const safeGrad = oCtx.createLinearGradient(0, 0, 0, 230);
-      safeGrad.addColorStop(0, 'rgba(16, 185, 129, 0.16)');
+      safeGrad.addColorStop(0, dark ? 'rgba(16, 185, 129, 0.22)' : 'rgba(16, 185, 129, 0.28)');
       safeGrad.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
       const blockGrad = oCtx.createLinearGradient(0, 0, 0, 230);
-      blockGrad.addColorStop(0, 'rgba(244, 63, 94, 0.15)');
+      blockGrad.addColorStop(0, dark ? 'rgba(244, 63, 94, 0.20)' : 'rgba(244, 63, 94, 0.25)');
       blockGrad.addColorStop(1, 'rgba(244, 63, 94, 0.0)');
 
       overviewChart = new Chart(oCtx, {
@@ -1230,13 +1240,15 @@
           },
           scales: {
             x: { grid: { display: false }, border: { display: false }, ticks: { color: tickColor, font: { family: 'Inter', size: 11 } } },
-            y: { beginAtZero: true, min: 0, suggestedMax: 10, border: { display: false }, grid: { color: gridColor }, ticks: { color: tickColor, font: { family: 'JetBrains Mono', size: 11 }, precision: 0, stepSize: 2 } }
+            y: { beginAtZero: true, min: 0, suggestedMax: 5, border: { display: false }, grid: { color: gridColor }, ticks: { color: tickColor, font: { family: 'JetBrains Mono', size: 11 }, precision: 0, stepSize: 1 } }
           }
         }
       });
 
       // 2. Protection Rate Tri-Color Donut (Clean Grey Placeholder on 0 Scans)
-      const rCtx = document.getElementById('rate-donut-chart').getContext('2d');
+      const rCanvas = document.getElementById('rate-donut-chart');
+      if (!rCanvas) return;
+      const rCtx = rCanvas.getContext('2d');
       if (rateDonutChart) rateDonutChart.destroy();
       rateDonutChart = new Chart(rCtx, {
         type: 'doughnut',
@@ -1257,6 +1269,11 @@
           plugins: { legend: { display: false }, tooltip: { enabled: false } }
         }
       });
+
+      // Synchronize with current stats if available
+      if (state.stats) {
+        updateRateDonut(state.stats.safe_count || 0, state.stats.suspicious_count || 0, state.stats.phishing_count || 0);
+      }
     }
 
     function renderRadarChart(res) {
@@ -1331,11 +1348,8 @@
           overviewChart.update();
         }
 
-        // Update Donut
-        if (rateDonutChart) {
-          rateDonutChart.data.datasets[0].data = [d.safe_count || 0, d.suspicious_count || 0, d.phishing_count || 0];
-          rateDonutChart.update();
-        }
+        // Update Donut dynamically
+        updateRateDonut(d.safe_count || 0, d.suspicious_count || 0, d.phishing_count || 0);
 
         renderDashboardWidgets();
       } catch (e) {}
@@ -1524,6 +1538,17 @@
 
       renderRadarChart(res);
       renderSubtab(state.activeSubtab || 'flags');
+
+      // Update rate donut dynamically upon scan completion
+      if (rateDonutChart) {
+        const curSafe = (state.stats && state.stats.safe_count) || 0;
+        const curSusp = (state.stats && state.stats.suspicious_count) || 0;
+        const curBlocked = (state.stats && state.stats.phishing_count) || 0;
+        const isSafe = res.verdict === 'Safe' || (res.final_risk_score <= 30);
+        const isBlocked = res.verdict === 'High Risk / Phishing' || (res.final_risk_score >= 70);
+        updateRateDonut(curSafe + (isSafe ? 1 : 0), curSusp + (!isSafe && !isBlocked ? 1 : 0), curBlocked + (isBlocked ? 1 : 0));
+      }
+      loadStats();
     }
 
     function renderSubtab(tab) {
@@ -1594,38 +1619,138 @@
           };
         }
       } else if (tab === 'links') {
-        const links = r.unshortened_urls || r.links || [];
-        if (!links.length) {
-          container.innerHTML = `<div class="p-3 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 font-mono text-[11px] text-slate-500">No hyperlinked URLs detected in message body.</div>`;
+        const links = (r.links && r.links.length) ? r.links : ((r.link_analysis && r.link_analysis.links) || []);
+        const attachments = (r.attachments && r.attachments.length) ? r.attachments : ((r.link_analysis && r.link_analysis.attachments) || []);
+
+        let html = '';
+        if (!links.length && !attachments.length) {
+          html = `<div class="p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 font-mono text-[11px] text-slate-500">No hyperlinked URLs or file attachments detected in message.</div>`;
         } else {
-          container.innerHTML = links.map(l => `
-            <div class="p-3 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 space-y-1 font-mono text-[11px]">
-              <div class="break-all text-blue-600 dark:text-blue-400">${escapeHtml(l.original || l.url || l)}</div>
-              ${l.unshortened ? `<div class="text-slate-500 text-[10px]">&rarr; Resolves to: ${escapeHtml(l.unshortened)}</div>` : ''}
-              <div class="text-[10px] font-semibold ${l.is_suspicious ? 'text-rose-600' : 'text-emerald-600'}">${l.is_suspicious ? 'FLAGGED THREAT' : 'CHECKED CLEAN'}</div>
-            </div>`).join('');
+          html += '<div class="space-y-3">';
+          if (links.length) {
+            html += `<div class="text-[11px] font-mono text-slate-500 uppercase tracking-wider font-semibold">Inspected Links &amp; URL Destinations (${links.length})</div>`;
+            html += links.map(l => {
+              const url = l.url || l.original || l;
+              const isMismatch = l.is_hidden_mismatch;
+              const isShort = l.was_shortened || l.final_url;
+              const isThreat = (l.risk_score && l.risk_score >= 40) || l.is_suspicious;
+              const reasons = l.reasons || [];
+              return `
+              <div class="p-3 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold font-mono break-all text-blue-600 dark:text-blue-400">${escapeHtml(url)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase ${isThreat ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'}">${isThreat ? 'FLAGGED THREAT' : 'CHECKED CLEAN'}</span>
+                </div>
+                ${isMismatch ? `
+                <div class="p-2 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-700 dark:text-rose-400 text-[11px] flex items-center gap-1.5">
+                  <span class="font-bold">⚠️ Hidden Href Mismatch:</span> Displayed text "${escapeHtml(l.anchor_text || '')}" masks actual destination "${escapeHtml(url)}"!
+                </div>` : ''}
+                ${isShort && l.final_url ? `
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 font-mono flex items-center gap-1.5">
+                  <span class="text-blue-600 font-bold">&rarr;</span> SSRF-Safe Unshortened Destination: <span class="font-semibold text-slate-800 dark:text-slate-200 break-all">${escapeHtml(l.final_url)}</span>
+                </div>` : ''}
+                ${reasons.length ? `
+                <div class="space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800/60">
+                  ${reasons.map(re => `<div class="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1">&bull; ${escapeHtml(re)}</div>`).join('')}
+                </div>` : ''}
+              </div>`;
+            }).join('');
+          }
+
+          if (attachments.length) {
+            html += `<div class="text-[11px] font-mono text-slate-500 uppercase tracking-wider font-semibold pt-2">Inspected Attachments &amp; Payloads (${attachments.length})</div>`;
+            html += attachments.map(a => {
+              const isThreat = (a.risk_score && a.risk_score >= 50);
+              return `
+              <div class="p-3 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">${escapeHtml(a.filename || 'attachment')}</span>
+                    <span class="text-[10px] text-slate-400 font-mono">${a.size ? Math.round(a.size/1024) + ' KB' : ''}</span>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase ${isThreat ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'}">${isThreat ? 'SUSPICIOUS / THREAT' : 'CHECKED CLEAN'}</span>
+                </div>
+                ${a.sha256 ? `<div class="text-[10px] font-mono text-slate-400 break-all">SHA-256: ${escapeHtml(a.sha256)}</div>` : ''}
+                ${(a.reasons || []).map(re => `<div class="text-[10px] text-rose-500 font-medium">&bull; ${escapeHtml(re)}</div>`).join('')}
+              </div>`;
+            }).join('');
+          }
+          html += '</div>';
         }
+        container.innerHTML = html;
       } else if (tab === 'headers') {
+        const spf = r.spf_status || (r.header_analysis && r.header_analysis.spf && r.header_analysis.spf.status) || 'NOT PROVIDED';
+        const dkim = r.dkim_status || (r.header_analysis && r.header_analysis.dkim && r.header_analysis.dkim.status) || 'NOT PROVIDED';
+        const dmarc = r.dmarc_status || (r.header_analysis && r.header_analysis.dmarc && r.header_analysis.dmarc.status) || 'NOT CONFIGURED';
         container.innerHTML = `
           <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 font-mono text-xs space-y-2">
-            <div class="flex justify-between"><span>SPF Check:</span><span class="${(r.spf_status === 'fail' || r.spf_status === 'softfail') ? 'text-rose-500' : 'text-emerald-500'} font-semibold">${escapeHtml(r.spf_status || 'NOT PROVIDED')}</span></div>
-            <div class="flex justify-between"><span>DKIM Check:</span><span class="${r.dkim_status === 'fail' ? 'text-rose-500' : 'text-emerald-500'} font-semibold">${escapeHtml(r.dkim_status || 'NOT PROVIDED')}</span></div>
-            <div class="flex justify-between"><span>DMARC Policy:</span><span class="${r.dmarc_status === 'fail' ? 'text-rose-500' : 'text-emerald-500'} font-semibold">${escapeHtml(r.dmarc_status || 'NOT CONFIGURED')}</span></div>
+            <div class="flex justify-between"><span>SPF Check:</span><span class="${(spf === 'fail' || spf === 'softfail') ? 'text-rose-500' : 'text-emerald-500'} font-semibold">${escapeHtml(spf)}</span></div>
+            <div class="flex justify-between"><span>DKIM Check:</span><span class="${dkim === 'fail' ? 'text-rose-500' : 'text-emerald-500'} font-semibold">${escapeHtml(dkim)}</span></div>
+            <div class="flex justify-between"><span>DMARC Policy:</span><span class="${dmarc === 'fail' ? 'text-rose-500' : 'text-emerald-500'} font-semibold">${escapeHtml(dmarc)}</span></div>
             <div class="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between text-slate-500 text-[11px]"><span>Zero-Body Cryptographic Proof:</span><span>SHA-256 Memory Purged</span></div>
           </div>`;
       } else {
-        container.innerHTML = `
+        const aiAnalysis = r.ai_analysis || {};
+        const rationale = r.ai_summary || aiAnalysis.summary_verdict || r.findings_heading || r.explanation || 'No psychological threat vectors detected.';
+        const warnings = (r.key_warnings && r.key_warnings.length) ? r.key_warnings : (aiAnalysis.key_warning_points || r.findings_points || []);
+        const preview = r.safe_preview || r.clean_preview || '';
+        const aiScore = Math.round((r.scores && r.scores.ai_intent !== undefined) ? r.scores.ai_intent : (r.ai_score || aiAnalysis.ai_risk_score || 0));
+
+        let html = `
           <div class="space-y-3 text-xs leading-relaxed">
-            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800">
-              <span class="font-mono text-[10px] font-semibold text-blue-600 uppercase">Gemini AI Threat Rationale:</span>
-              <p class="mt-1 text-slate-700 dark:text-slate-300">${escapeHtml(r.ai_summary || r.explanation || 'No psychological threat vectors detected.')}</p>
+            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[10px] font-semibold text-blue-600 uppercase flex items-center gap-1.5">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                  Gemini AI Threat Intent Rationale
+                </span>
+                <span class="text-[11px] font-mono font-bold ${aiScore >= 70 ? 'text-rose-500' : (aiScore >= 31 ? 'text-amber-500' : 'text-emerald-500')}">${aiScore}/100</span>
+              </div>
+              <p class="text-slate-700 dark:text-slate-300">${escapeHtml(rationale)}</p>
             </div>
-            ${r.clean_preview ? `
-              <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800">
-                <span class="font-mono text-[10px] font-semibold text-slate-500 uppercase">Sanitized Safe Preview:</span>
-                <p class="mt-1 text-slate-600 dark:text-slate-400 italic font-mono text-[11px]">${escapeHtml(r.clean_preview)}</p>
-              </div>` : ''}
-          </div>`;
+        `;
+
+        if (warnings && warnings.length) {
+          html += `
+            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 space-y-1.5">
+              <span class="font-mono text-[10px] font-semibold text-amber-600 uppercase">Behavioral Anomaly &amp; Intent Signals:</span>
+              <div class="space-y-1">
+                ${warnings.map(w => `<div class="text-[11px] text-slate-700 dark:text-slate-300 flex items-start gap-1.5"><span class="text-amber-500 font-bold">&bull;</span><span>${escapeHtml(w)}</span></div>`).join('')}
+              </div>
+            </div>
+          `;
+        }
+
+        if (aiAnalysis.urgency_score !== undefined || aiAnalysis.authority_score !== undefined || aiAnalysis.credential_score !== undefined) {
+          html += `
+            <div class="grid grid-cols-3 gap-2">
+              <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 text-center">
+                <span class="text-[10px] text-slate-400 font-mono block">Urgency Pressure</span>
+                <span class="text-xs font-mono font-bold ${(aiAnalysis.urgency_score || 0) >= 50 ? 'text-rose-500' : 'text-slate-700 dark:text-slate-300'}">${aiAnalysis.urgency_score || 0}%</span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 text-center">
+                <span class="text-[10px] text-slate-400 font-mono block">Authority Spoof</span>
+                <span class="text-xs font-mono font-bold ${(aiAnalysis.authority_score || 0) >= 50 ? 'text-rose-500' : 'text-slate-700 dark:text-slate-300'}">${aiAnalysis.authority_score || 0}%</span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 text-center">
+                <span class="text-[10px] text-slate-400 font-mono block">Cred Harvesting</span>
+                <span class="text-xs font-mono font-bold ${(aiAnalysis.credential_score || 0) >= 50 ? 'text-rose-500' : 'text-slate-700 dark:text-slate-300'}">${aiAnalysis.credential_score || 0}%</span>
+              </div>
+            </div>
+          `;
+        }
+
+        if (preview) {
+          html += `
+            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 space-y-1">
+              <span class="font-mono text-[10px] font-semibold text-slate-500 uppercase">Sanitized Safe Preview:</span>
+              <p class="text-slate-600 dark:text-slate-400 italic font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(preview)}</p>
+            </div>
+          `;
+        }
+
+        html += `</div>`;
+        container.innerHTML = html;
       }
       renderAllIcons();
     }
@@ -2095,89 +2220,7 @@
       });
       document.getElementById('close-auth-modal').addEventListener('click', closeAuthModal);
 
-      // Auth modal tabs
-      document.getElementById('tab-login-btn').addEventListener('click', () => {
-        document.getElementById('tab-login-btn').className = 'flex-1 py-2 text-center border-b-2 border-blue-600 text-blue-600 dark:text-blue-400';
-        document.getElementById('tab-register-btn').className = 'flex-1 py-2 text-center text-slate-500 hover:text-slate-900 dark:hover:text-white';
-        document.getElementById('email-login-form').classList.remove('hidden');
-        document.getElementById('email-register-form').classList.add('hidden');
-      });
-
-      document.getElementById('tab-register-btn').addEventListener('click', () => {
-        document.getElementById('tab-register-btn').className = 'flex-1 py-2 text-center border-b-2 border-blue-600 text-blue-600 dark:text-blue-400';
-        document.getElementById('tab-login-btn').className = 'flex-1 py-2 text-center text-slate-500 hover:text-slate-900 dark:hover:text-white';
-        document.getElementById('email-register-form').classList.remove('hidden');
-        document.getElementById('email-login-form').classList.add('hidden');
-      });
-
-      // Email Login
-      document.getElementById('email-login-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const email = document.getElementById('login-email-input').value.trim();
-        const password = document.getElementById('login-pass-input').value;
-        const btn = document.getElementById('login-submit-btn');
-        btn.disabled = true;
-        btn.textContent = 'Verifying...';
-
-        try {
-          const res = await fetch("/api/auth/login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, password })
-          });
-          const d = await res.json();
-          if (res.ok && d.success) {
-            state.user = d.user;
-            updateAuthUI();
-            closeAuthModal();
-            showToast(`Signed in as ${d.user.name || d.user.email}`);
-            loadStats();
-            loadHistory();
-          } else {
-            showToast(d.error || 'Invalid credentials.');
-          }
-        } catch (err) {
-          showToast('Sign in failed.');
-        } finally {
-          btn.disabled = false;
-          btn.textContent = 'Sign in with Email';
-        }
-      });
-
-      // Email Register
-      document.getElementById('email-register-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const name = document.getElementById('reg-name-input').value.trim();
-        const email = document.getElementById('reg-email-input').value.trim();
-        const password = document.getElementById('reg-pass-input').value;
-        const btn = document.getElementById('reg-submit-btn');
-        btn.disabled = true;
-        btn.textContent = 'Creating Account...';
-
-        try {
-          const res = await fetch("/api/auth/register", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name, email, password })
-          });
-          const d = await res.json();
-          if (res.ok && d.success) {
-            state.user = d.user;
-            updateAuthUI();
-            closeAuthModal();
-            showToast(`Account created! Welcome, ${d.user.name}`);
-            loadStats();
-            loadHistory();
-          } else {
-            showToast(d.error || 'Registration failed.');
-          }
-        } catch (err) {
-          showToast('Registration failed.');
-        } finally {
-          btn.disabled = false;
-          btn.textContent = 'Create Account';
-        }
-      });
+// Clean Google-first 1-Click OAuth active
 
       // Mailbox Modal
       const openMailboxModal = () => document.getElementById('mailbox-modal').classList.remove('hidden');
@@ -2250,8 +2293,9 @@
         try {
           await fetch("/api/history/clear", { method: "POST" });
           document.getElementById('confirm-modal').classList.add('hidden');
+          state.history = [];
+          renderHistory();
           showToast("Scan audit log reset successfully.");
-          loadHistory();
           loadStats();
         } catch (e) {
           showToast("Error clearing history.");
@@ -2271,7 +2315,7 @@
         if (saved === 'dark') document.documentElement.classList.add('dark');
       } catch (e) {}
 
-      initDashboardCharts();
+      scheduleChartInit();
       loadAuth();
       loadAuthConfig();
       loadStats();
@@ -2280,6 +2324,10 @@
       switchView('dashboard');
 
       renderAllIcons();
+    });
+
+    window.addEventListener('load', () => {
+      scheduleChartInit();
     });
   </script>
 <!-- Mobile Bottom Navigation Bar (< 768px screens) -->

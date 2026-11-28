@@ -243,6 +243,13 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
             "ai_intent": ai_score,
             "ai_weight": "30%"
         },
+        "links": link_results.get("links", []),
+        "attachments": link_results.get("attachments", []),
+        "ai_summary": ai_results.get("summary_verdict") or findings_heading,
+        "key_warnings": ai_results.get("key_warning_points", []) or findings_points,
+        "spf_status": header_results.get("spf", {}).get("status", "NOT PROVIDED"),
+        "dkim_status": header_results.get("dkim", {}).get("status", "NOT PROVIDED"),
+        "dmarc_status": header_results.get("dmarc", {}).get("status", "NOT CONFIGURED"),
         "header_analysis": header_results,
         "link_analysis": link_results,
         "ai_analysis": ai_results,
@@ -251,6 +258,7 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
         "findings_heading": findings_heading,
         "findings_points": findings_points,
         "safe_preview": safe_preview,
+        "clean_preview": safe_preview,
         "email_metadata": {
             "sender_display_name": parsed_email.sender_display_name,
             "sender_address": parsed_email.sender_address,

@@ -89,7 +89,18 @@ def serve_favicon():
     mime = "image/png" if logo_file.endswith(".png") else "image/jpeg"
     return send_from_directory(BASE_DIR, logo_file, mimetype=mime)
 
-# ----------------- Core Views -----------------
+# ----------------- Core Views & Host Detection -----------------
+def get_base_url() -> str:
+    """
+    Dynamically builds the public root URL respecting X-Forwarded-Proto and X-Forwarded-Host,
+    compatible with Vercel and custom domains (e.g., https://shieldmail.alnyro.com and https://shieldmail-tau.vercel.app).
+    """
+    proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip() or request.scheme
+    host = request.headers.get("X-Forwarded-Host", "").split(",")[0].strip() or request.host
+    if "vercel.app" in host or "alnyro.com" in host or request.is_secure:
+        proto = "https"
+    return f"{proto}://{host}"
+
 @app.route("/")
 def index():
     return render_template("index.html")
@@ -162,15 +173,20 @@ def auth_login():
 @app.route("/api/auth/config", methods=["GET"])
 def auth_config():
     """Returns public configurations. Private secrets are NEVER exposed."""
+    base = get_base_url()
+    from database import is_postgres
     return jsonify({
         "google_client_id": Config.GOOGLE_CLIENT_ID,
         "google_oauth_enabled": bool(Config.GOOGLE_CLIENT_ID),
+        "microsoft_client_id": Config.MICROSOFT_CLIENT_ID,
         "microsoft_oauth_enabled": bool(Config.MICROSOFT_CLIENT_ID),
+        "base_url": base,
+        "google_callback_url": f"{base}/api/auth/google/mailbox/callback",
         "forward_scan_address": Config.FORWARD_SCAN_ADDRESS,
         "gemini_active": bool(Config.GEMINI_API_KEY),
         "safe_browsing_active": bool(Config.SAFE_BROWSING_API_KEY),
         "encryption_active": True,
-        "database_type": "PostgreSQL" if Config.DATABASE_URL else "SQLite",
+        "database_type": "PostgreSQL" if is_postgres() else "SQLite",
         "gemini_model": Config.GEMINI_MODEL
     })
 
@@ -272,7 +288,7 @@ def google_mailbox_oauth_url():
     if not Config.GOOGLE_CLIENT_ID:
         return jsonify({"error": "Google OAuth is not configured on the server."}), 400
     
-    redirect_uri = Config.GOOGLE_MAILBOX_REDIRECT_URI or (request.host_url.rstrip("/") + "/api/auth/google/mailbox/callback")
+    redirect_uri = Config.GOOGLE_MAILBOX_REDIRECT_URI or f"{get_base_url()}/api/auth/google/mailbox/callback"
     params = {
         "client_id": Config.GOOGLE_CLIENT_ID,
         "redirect_uri": redirect_uri,
@@ -292,7 +308,7 @@ def google_mailbox_oauth_callback():
     if error or not code:
         return redirect("/?mailbox_error=cancelled#inbox")
 
-    redirect_uri = Config.GOOGLE_MAILBOX_REDIRECT_URI or (request.host_url.rstrip("/") + "/api/auth/google/mailbox/callback")
+    redirect_uri = Config.GOOGLE_MAILBOX_REDIRECT_URI or f"{get_base_url()}/api/auth/google/mailbox/callback"
     try:
         import requests
         token_res = requests.post("https://oauth2.googleapis.com/token", data={
@@ -332,7 +348,7 @@ def microsoft_mailbox_oauth_url():
     if not Config.MICROSOFT_CLIENT_ID:
         return jsonify({"error": "Microsoft OAuth is not configured on the server."}), 400
 
-    redirect_uri = Config.MICROSOFT_REDIRECT_URI or (request.host_url.rstrip("/") + "/api/auth/microsoft/mailbox/callback")
+    redirect_uri = Config.MICROSOFT_REDIRECT_URI or f"{get_base_url()}/api/auth/microsoft/mailbox/callback"
     params = {
         "client_id": Config.MICROSOFT_CLIENT_ID,
         "response_type": "code",
@@ -350,7 +366,7 @@ def microsoft_mailbox_oauth_callback():
     if not code:
         return redirect("/?mailbox_error=cancelled#inbox")
 
-    redirect_uri = Config.MICROSOFT_REDIRECT_URI or (request.host_url.rstrip("/") + "/api/auth/microsoft/mailbox/callback")
+    redirect_uri = Config.MICROSOFT_REDIRECT_URI or f"{get_base_url()}/api/auth/microsoft/mailbox/callback"
     try:
         import requests
         token_url = f"https://login.microsoftonline.com/{Config.MICROSOFT_TENANT_ID}/oauth2/v2.0/token"
@@ -699,35 +715,43 @@ def get_stats():
     susp_val = 'Suspicious / Warning'
     safe_val = 'Safe'
 
+    def parse_cnt(c):
+        row = c.fetchone()
+        if not row:
+            return 0
+        if isinstance(row, dict):
+            return row.get("count", next(iter(row.values()), 0))
+        return row[0]
+
     if user_id:
         q_cnt = "SELECT COUNT(*) FROM scan_history WHERE user_id = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE user_id = %s"
         cursor.execute(q_cnt, (user_id,))
-        total_scans = cursor.fetchone()[0] if not is_pg else cursor.fetchone()["count"]
+        total_scans = parse_cnt(cursor)
 
         q_p = "SELECT COUNT(*) FROM scan_history WHERE user_id = ? AND verdict = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE user_id = %s AND verdict = %s"
         cursor.execute(q_p, (user_id, phish_val))
-        phishing_count = cursor.fetchone()[0] if not is_pg else cursor.fetchone()["count"]
+        phishing_count = parse_cnt(cursor)
 
         cursor.execute(q_p, (user_id, susp_val))
-        suspicious_count = cursor.fetchone()[0] if not is_pg else cursor.fetchone()["count"]
+        suspicious_count = parse_cnt(cursor)
 
         cursor.execute(q_p, (user_id, safe_val))
-        safe_count = cursor.fetchone()[0] if not is_pg else cursor.fetchone()["count"]
+        safe_count = parse_cnt(cursor)
     else:
         cursor.execute("SELECT COUNT(*) FROM scan_history")
-        total_scans = cursor.fetchone()[0] if not is_pg else cursor.fetchone()["count"]
+        total_scans = parse_cnt(cursor)
 
         cursor.execute("SELECT COUNT(*) FROM scan_history WHERE verdict = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE verdict = %s", (phish_val,))
-        phishing_count = cursor.fetchone()[0] if not is_pg else cursor.fetchone()["count"]
+        phishing_count = parse_cnt(cursor)
 
         cursor.execute("SELECT COUNT(*) FROM scan_history WHERE verdict = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE verdict = %s", (susp_val,))
-        suspicious_count = cursor.fetchone()[0] if not is_pg else cursor.fetchone()["count"]
+        suspicious_count = parse_cnt(cursor)
 
         cursor.execute("SELECT COUNT(*) FROM scan_history WHERE verdict = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE verdict = %s", (safe_val,))
-        safe_count = cursor.fetchone()[0] if not is_pg else cursor.fetchone()["count"]
+        safe_count = parse_cnt(cursor)
 
     cursor.execute("SELECT COUNT(*) FROM reported_domains")
-    blacklisted_domains = cursor.fetchone()[0] if not is_pg else cursor.fetchone()["count"]
+    blacklisted_domains = parse_cnt(cursor)
 
     cursor.execute("""
         SELECT indicator_type, COUNT(*) as cnt

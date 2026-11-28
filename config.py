@@ -37,8 +37,15 @@ class Config:
     # Zero-Permission Forward-to-Scan Dedicated Address
     FORWARD_SCAN_ADDRESS = os.environ.get("FORWARD_SCAN_ADDRESS", "scan@shieldmail-tau.vercel.app")
     
-    # Database: PostgreSQL (Supabase / Neon via DATABASE_URL) with fallback to SQLite
-    DATABASE_URL = os.environ.get("DATABASE_URL", "")
+    # Database: PostgreSQL (Supabase / Neon via DATABASE_URL or POSTGRES_URL) with fallback to SQLite
+    DATABASE_URL = (
+        os.environ.get("DATABASE_URL")
+        or os.environ.get("POSTGRES_URL")
+        or os.environ.get("POSTGRES_PRISMA_URL")
+        or os.environ.get("POSTGRES_URL_NON_POOLING")
+        or os.environ.get("SUPABASE_DB_URL")
+        or ""
+    )
     DATABASE_PATH = os.environ.get(
         "DATABASE_PATH",
         "/tmp/email_scanner.db" if (IS_FIREBASE or IS_VERCEL) else str(BASE_DIR / "email_scanner.db")

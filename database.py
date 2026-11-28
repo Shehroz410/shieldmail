@@ -39,6 +39,13 @@ def get_db_connection():
             pg_url = Config.DATABASE_URL
             if pg_url.startswith("postgres://"):
                 pg_url = "postgresql://" + pg_url[len("postgres://"):]
+            
+            # Ensure sslmode=require for cloud PostgreSQL (Neon, Supabase)
+            if "?" not in pg_url and "sslmode=" not in pg_url:
+                pg_url += "?sslmode=require"
+            elif "sslmode=" not in pg_url:
+                pg_url += "&sslmode=require"
+                
             conn = psycopg2.connect(pg_url, cursor_factory=psycopg2.extras.RealDictCursor)
             return conn
         except Exception as e:
@@ -97,6 +104,13 @@ def execute_sql(query: str, params=(), fetchone=False, fetchall=False, commit=Tr
         if return_lastrowid:
             return last_id
         return result
+    except Exception as e:
+        if commit:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        raise e
     finally:
         cursor.close()
         conn.close()
@@ -234,22 +248,23 @@ def init_db():
     """)
 
     # Schema migrations for backward compatibility
+    add_col = "ADD COLUMN IF NOT EXISTS" if is_pg else "ADD COLUMN"
     migrations = [
-        ("users", "ALTER TABLE users ADD COLUMN username TEXT"),
-        ("users", "ALTER TABLE users ADD COLUMN email TEXT"),
-        ("users", "ALTER TABLE users ADD COLUMN salt TEXT"),
-        ("users", "ALTER TABLE users ADD COLUMN name TEXT"),
-        ("users", "ALTER TABLE users ADD COLUMN avatar_url TEXT"),
-        ("users", "ALTER TABLE users ADD COLUMN google_id TEXT"),
-        ("users", "ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'local'"),
-        ("users", "ALTER TABLE users ADD COLUMN last_login TIMESTAMP"),
-        ("reported_domains", "ALTER TABLE reported_domains ADD COLUMN is_global INTEGER DEFAULT 1"),
-        ("reported_domains", "ALTER TABLE reported_domains ADD COLUMN user_id INTEGER"),
-        ("scan_history", "ALTER TABLE scan_history ADD COLUMN user_id INTEGER"),
-        ("scan_history", "ALTER TABLE scan_history ADD COLUMN technical_score REAL DEFAULT 0"),
-        ("scan_history", "ALTER TABLE scan_history ADD COLUMN link_score REAL DEFAULT 0"),
-        ("scan_history", "ALTER TABLE scan_history ADD COLUMN ai_score REAL DEFAULT 0"),
-        ("scan_history", "ALTER TABLE scan_history ADD COLUMN override_applied INTEGER DEFAULT 0"),
+        ("users", f"ALTER TABLE users {add_col} username TEXT"),
+        ("users", f"ALTER TABLE users {add_col} email TEXT"),
+        ("users", f"ALTER TABLE users {add_col} salt TEXT"),
+        ("users", f"ALTER TABLE users {add_col} name TEXT"),
+        ("users", f"ALTER TABLE users {add_col} avatar_url TEXT"),
+        ("users", f"ALTER TABLE users {add_col} google_id TEXT"),
+        ("users", f"ALTER TABLE users {add_col} auth_provider TEXT DEFAULT 'local'"),
+        ("users", f"ALTER TABLE users {add_col} last_login {timestamp_type}"),
+        ("reported_domains", f"ALTER TABLE reported_domains {add_col} is_global INTEGER DEFAULT 1"),
+        ("reported_domains", f"ALTER TABLE reported_domains {add_col} user_id INTEGER"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} user_id INTEGER"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} technical_score REAL DEFAULT 0"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} link_score REAL DEFAULT 0"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} ai_score REAL DEFAULT 0"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} override_applied INTEGER DEFAULT 0"),
     ]
     for table, query in migrations:
         try:
@@ -259,6 +274,10 @@ def init_db():
             if not is_pg:
                 pass
             else:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
                 conn.rollback()
 
     try:
@@ -393,16 +412,8 @@ def get_mailbox_with_decrypted_creds(mailbox_id: int, user_id: int = None) -> di
     return mb
 
 def delete_user_mailbox(mailbox_id: int, user_id: int) -> bool:
-    conn = get_db_connection()
-    is_pg = hasattr(conn, "cursor_factory")
-    cursor = conn.cursor()
-    del_q = "DELETE FROM user_mailboxes WHERE id = ? AND user_id = ?" if not is_pg else "DELETE FROM user_mailboxes WHERE id = %s AND user_id = %s"
-    cursor.execute(del_q, (mailbox_id, user_id))
-    affected = cursor.rowcount > 0
-    conn.commit()
-    cursor.close()
-    conn.close()
-    return affected
+    execute_sql("DELETE FROM user_mailboxes WHERE id = ? AND user_id = ?", (mailbox_id, user_id))
+    return True
 
 # ----------------- Scan History & Audit Log (Tenant-Isolated, Zero Body Storage) -----------------
 
@@ -492,11 +503,12 @@ def get_global_threat_feed():
     """Returns official global threat intelligence feed (pre-seeded threats)."""
     return execute_sql("SELECT * FROM reported_domains WHERE is_global = 1 ORDER BY reported_at DESC", fetchall=True)
 
-def get_user_personal_blacklist(user_id: int):
-    """Returns strictly the user's personal blacklisted domains (starts clean/empty)."""
-    if not user_id:
-        return []
-    return execute_sql("SELECT * FROM reported_domains WHERE is_global = 0 AND user_id = ? ORDER BY reported_at DESC", (user_id,), fetchall=True)
+def get_user_personal_blacklist(user_id: int = None):
+    """Returns strictly the user's personal blacklisted domains (starts clean for new users)."""
+    if user_id:
+        return execute_sql("SELECT * FROM reported_domains WHERE is_global = 0 AND user_id = ? ORDER BY reported_at DESC", (user_id,), fetchall=True)
+    else:
+        return execute_sql("SELECT * FROM reported_domains WHERE is_global = 0 AND (user_id IS NULL OR user_id = 1) ORDER BY reported_at DESC", fetchall=True)
 
 def get_reported_domains(user_id=None):
     """Returns combined domains for scanning engine lookup (global feed + user personal)."""
@@ -511,22 +523,19 @@ def get_reported_domains(user_id=None):
 
 def add_reported_domain(domain, reason, risk_level="High", is_global=False, user_id=None):
     clean_domain = domain.lower().strip()
-    execute_sql("""
-        INSERT INTO reported_domains (domain, reason, risk_level, is_global, user_id)
-        VALUES (?, ?, ?, ?, ?)
-    """, (clean_domain, reason, risk_level, 1 if is_global else 0, user_id))
+    existing = execute_sql("SELECT id FROM reported_domains WHERE domain = ?", (clean_domain,), fetchone=True)
+    if existing:
+        execute_sql("UPDATE reported_domains SET reason = ?, risk_level = ?, is_global = ?, user_id = ? WHERE id = ?",
+                    (reason, risk_level, 1 if is_global else 0, user_id, existing["id"]))
+        return existing["id"]
+    else:
+        return execute_sql("""
+            INSERT INTO reported_domains (domain, reason, risk_level, is_global, user_id)
+            VALUES (?, ?, ?, ?, ?)
+        """, (clean_domain, reason, risk_level, 1 if is_global else 0, user_id), return_lastrowid=True)
 
 def delete_reported_domain(domain_id, user_id=None):
-    conn = get_db_connection()
-    is_pg = hasattr(conn, "cursor_factory")
-    cursor = conn.cursor()
     if user_id:
-        # User can only delete their own personal entry, never global feed
-        del_q = "DELETE FROM reported_domains WHERE id = ? AND user_id = ? AND is_global = 0" if not is_pg else "DELETE FROM reported_domains WHERE id = %s AND user_id = %s AND is_global = 0"
-        cursor.execute(del_q, (domain_id, user_id))
+        execute_sql("DELETE FROM reported_domains WHERE id = ? AND user_id = ? AND is_global = 0", (domain_id, user_id))
     else:
-        del_q = "DELETE FROM reported_domains WHERE id = ?" if not is_pg else "DELETE FROM reported_domains WHERE id = %s"
-        cursor.execute(del_q, (domain_id,))
-    conn.commit()
-    cursor.close()
-    conn.close()
+        execute_sql("DELETE FROM reported_domains WHERE id = ? AND is_global = 0", (domain_id,))
