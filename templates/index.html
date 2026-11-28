@@ -1049,16 +1049,32 @@
     // AUTHENTICATION (Google GIS + Email/Password via SQLite)
     // -------------------------------------------------------------
     async function loadAuth() {
+      // 1. Instant check from localStorage to eliminate UI lag/flicker
       try {
-        const res = await fetch("/api/auth/me");
+        const cached = localStorage.getItem('shieldmail_user');
+        if (cached) {
+          state.user = JSON.parse(cached);
+          updateAuthUI();
+        }
+      } catch (e) {}
+
+      // 2. Fetch fresh session state from server
+      try {
+        const res = await fetch("/api/auth/me?_t=" + Date.now(), { cache: "no-store" });
         const data = await res.json();
         if (data.logged_in && data.user) {
           state.user = data.user;
+          try { localStorage.setItem('shieldmail_user', JSON.stringify(data.user)); } catch (e) {}
         } else {
-          state.user = null;
+          // Only clear if localStorage wasn't freshly set from URL params
+          const urlP = new URLSearchParams(window.location.search);
+          if (!urlP.get('auth_success')) {
+            state.user = null;
+            try { localStorage.removeItem('shieldmail_user'); } catch (e) {}
+          }
         }
       } catch (e) {
-        state.user = null;
+        // network glitch, retain state
       }
       updateAuthUI();
     }
@@ -1174,6 +1190,7 @@
       try {
         await fetch("/api/auth/logout", { method: "POST" });
         state.user = null;
+        try { localStorage.removeItem('shieldmail_user'); } catch (e) {}
         updateAuthUI();
         showToast("Signed out successfully.");
         loadHistory();
@@ -2355,10 +2372,22 @@
       // Check URL parameters for OAuth 2.0 redirect returns
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('auth_success') === 'google') {
+        const userEmail = urlParams.get('email');
+        const userName = urlParams.get('name');
+        if (userEmail) {
+          state.user = {
+            email: decodeURIComponent(userEmail),
+            name: userName ? decodeURIComponent(userName) : decodeURIComponent(userEmail).split('@')[0].toUpperCase(),
+            role: 'analyst',
+            auth_provider: 'google'
+          };
+          try { localStorage.setItem('shieldmail_user', JSON.stringify(state.user)); } catch (e) {}
+          updateAuthUI();
+        }
         showToast("Signed in with Google successfully!");
         window.history.replaceState({}, document.title, window.location.pathname);
       } else if (urlParams.get('auth_error')) {
-        showToast(`Sign in notice: ${urlParams.get('auth_error')}`);
+        showToast(`Sign in notice: ${decodeURIComponent(urlParams.get('auth_error'))}`);
         window.history.replaceState({}, document.title, window.location.pathname);
       }
 

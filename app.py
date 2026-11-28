@@ -28,6 +28,14 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 app = Flask(__name__, static_folder="static", template_folder="templates")
 app.config.from_object(Config)
 
+# Strict & Secure Session Cookie Config for Cross-Site OAuth Redirects
+app.config.update(
+    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_NAME="shieldmail_session",
+)
+
 # Reverse proxy header support for Vercel, Cloudflare, custom domains
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1, x_prefix=1)
 
@@ -207,6 +215,7 @@ def auth_config():
     return jsonify({
         "google_client_id": client_id,
         "google_oauth_enabled": bool(client_id),
+        "google_secret_configured": bool(get_google_client_secret()),
         "microsoft_client_id": Config.MICROSOFT_CLIENT_ID,
         "microsoft_oauth_enabled": bool(Config.MICROSOFT_CLIENT_ID),
         "base_url": base,
@@ -262,7 +271,13 @@ def google_web_callback():
         }, timeout=8)
 
         if token_res.status_code != 200:
-            return redirect("/?auth_error=token_exchange_failed")
+            err_data = {}
+            try:
+                err_data = token_res.json()
+            except Exception:
+                pass
+            err_desc = err_data.get("error_description") or err_data.get("error") or f"status_{token_res.status_code}"
+            return redirect(f"/?auth_error={urllib.parse.quote(str(err_desc))}")
 
         tokens = token_res.json()
         access_token = tokens.get("access_token")
@@ -291,9 +306,11 @@ def google_web_callback():
         session["user_id"] = user["id"]
         session["user_email"] = user["email"]
         session["user_name"] = user["name"]
+        session["user_avatar"] = avatar_url
         session["role"] = user.get("role", "analyst")
         session.permanent = True
-        return redirect("/?auth_success=google")
+        session.modified = True
+        return redirect(f"/?auth_success=google&email={urllib.parse.quote(email)}&name={urllib.parse.quote(name)}")
     except Exception as e:
         return redirect(f"/?auth_error={urllib.parse.quote(str(e))}")
 
@@ -372,15 +389,46 @@ def auth_logout():
 @app.route("/api/auth/me", methods=["GET"])
 def auth_me():
     user_id = session.get("user_id")
-    if not user_id:
+    user_email = session.get("user_email")
+    if not user_id and not user_email:
         return jsonify({"logged_in": False, "user": None})
     
-    user = get_user_by_id(user_id)
+    user = None
+    if user_id:
+        user = get_user_by_id(user_id)
+    if not user and user_email:
+        user = get_user_by_email(user_email)
+    
+    # In ephemeral SQLite serverless instances, restore user record from verified signed session
+    if not user and user_email:
+        try:
+            user = get_or_create_google_user(
+                email=user_email,
+                google_id=user_id or f"gid_{user_email}",
+                name=session.get("user_name", user_email.split("@")[0].title()),
+                avatar_url=session.get("user_avatar", "")
+            )
+            session["user_id"] = user["id"]
+        except Exception:
+            user = {
+                "id": user_id or 1,
+                "email": user_email,
+                "name": session.get("user_name", user_email.split("@")[0].title()),
+                "avatar_url": session.get("user_avatar", ""),
+                "role": session.get("role", "analyst"),
+                "auth_provider": "google"
+            }
+            
     if not user:
         session.clear()
         return jsonify({"logged_in": False, "user": None})
     
-    mailboxes = get_user_mailboxes(user_id)
+    mailboxes = []
+    try:
+        mailboxes = get_user_mailboxes(user["id"])
+    except Exception:
+        pass
+
     return jsonify({
         "logged_in": True,
         "user": user,
