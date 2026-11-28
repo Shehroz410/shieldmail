@@ -124,6 +124,10 @@ def serve_favicon():
     mime = "image/png" if logo_file.endswith(".png") else "image/jpeg"
     return send_from_directory(BASE_DIR, logo_file, mimetype=mime)
 
+@app.route("/google16a4a8d21021eb00.html")
+def serve_google_verification():
+    return "google-site-verification: google16a4a8d21021eb00.html", 200, {"Content-Type": "text/html; charset=utf-8"}
+
 # ----------------- Core Views & Host Detection -----------------
 def get_base_url() -> str:
     """
