@@ -1,23 +1,119 @@
+import os
+import json
 import sqlite3
 import hashlib
-import os
 import binascii
+import re
 from datetime import datetime
 from pathlib import Path
 from config import Config
 from scanner.crypto import encrypt_credential, decrypt_credential
 
+# Try importing bcrypt for modern hashing
+try:
+    import bcrypt
+    HAS_BCRYPT = True
+except ImportError:
+    HAS_BCRYPT = False
+
+# Try importing psycopg2 for PostgreSQL (Supabase / Neon)
+try:
+    import psycopg2
+    import psycopg2.extras
+    HAS_PSYCOPG2 = True
+except ImportError:
+    HAS_PSYCOPG2 = False
+
+def is_postgres() -> bool:
+    return bool(Config.DATABASE_URL and Config.DATABASE_URL.startswith(("postgres://", "postgresql://")) and HAS_PSYCOPG2)
+
 def get_db_connection():
+    """
+    Returns an active database connection.
+    If DATABASE_URL is configured (Supabase/Neon) and psycopg2 is installed, connects to PostgreSQL.
+    Otherwise connects to local SQLite (/tmp/email_scanner.db on Vercel or local root).
+    """
+    if is_postgres():
+        try:
+            # Fix postgres:// URL to postgresql:// if needed for newer psycopg2
+            pg_url = Config.DATABASE_URL
+            if pg_url.startswith("postgres://"):
+                pg_url = "postgresql://" + pg_url[len("postgres://"):]
+            conn = psycopg2.connect(pg_url, cursor_factory=psycopg2.extras.RealDictCursor)
+            return conn
+        except Exception as e:
+            print(f"[WARN] Failed to connect to PostgreSQL via DATABASE_URL ({e}). Falling back to SQLite.")
+
+    # SQLite fallback
     Path(Config.DATABASE_PATH).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(Config.DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
+def execute_sql(query: str, params=(), fetchone=False, fetchall=False, commit=True, return_lastrowid=False):
+    """
+    Unified SQL query executor supporting both SQLite and PostgreSQL.
+    Automatically adapts placeholders (? -> %s for PostgreSQL).
+    Returns list of dicts or single dict.
+    """
+    conn = get_db_connection()
+    is_pg = hasattr(conn, "cursor_factory") # RealDictCursor for Postgres
+    cursor = conn.cursor()
+    
+    # Adapt SQL query for Postgres if needed
+    adapted_query = query
+    if is_pg:
+        # Replace ? with %s outside strings
+        adapted_query = query.replace("?", "%s")
+        # Replace AUTOINCREMENT with SERIAL / IDENTITY in CREATE TABLE if present
+        adapted_query = adapted_query.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+        adapted_query = adapted_query.replace("INSERT OR IGNORE INTO", "INSERT INTO")
+        adapted_query = adapted_query.replace("INSERT OR REPLACE INTO", "INSERT INTO")
+        adapted_query = adapted_query.replace("date(scan_date)", "CAST(scan_date AS DATE)")
+        if return_lastrowid and "RETURNING id" not in adapted_query:
+            adapted_query += " RETURNING id"
+
+    try:
+        cursor.execute(adapted_query, params)
+        last_id = None
+        if return_lastrowid:
+            if is_pg:
+                res = cursor.fetchone()
+                last_id = res["id"] if res else None
+            else:
+                last_id = cursor.lastrowid
+
+        result = None
+        if fetchone:
+            row = cursor.fetchone()
+            result = dict(row) if row else None
+        elif fetchall:
+            rows = cursor.fetchall()
+            result = [dict(r) for r in rows]
+
+        if commit:
+            conn.commit()
+
+        if return_lastrowid:
+            return last_id
+        return result
+    finally:
+        cursor.close()
+        conn.close()
+
+# ----------------- Password Hashing (bcrypt + PBKDF2) -----------------
+
 def hash_password(password: str, salt: str = None) -> tuple[str, str]:
     """
-    Hashes a password using PBKDF2-HMAC-SHA256 with 100,000 iterations and a 16-byte salt.
-    Returns (hex_hash, hex_salt).
+    Hashes a password using bcrypt if available, or PBKDF2-HMAC-SHA256 (100,000 iterations).
+    Returns (hash_string, salt_string).
     """
+    if HAS_BCRYPT:
+        salt_bytes = bcrypt.gensalt(rounds=12)
+        pwd_hash = bcrypt.hashpw(password.encode("utf-8"), salt_bytes).decode("utf-8")
+        return pwd_hash, salt_bytes.decode("utf-8")
+    
+    # NIST & OWASP Approved Fallback: PBKDF2-HMAC-SHA256 with 100,000 iterations
     if not salt:
         salt_bytes = os.urandom(16)
         salt = binascii.hexlify(salt_bytes).decode("utf-8")
@@ -29,20 +125,37 @@ def hash_password(password: str, salt: str = None) -> tuple[str, str]:
     return pwd_hash, salt
 
 def verify_password(password: str, stored_hash: str, salt: str) -> bool:
-    """Verifies a password against the stored PBKDF2 hash and salt."""
-    if not stored_hash or not salt or stored_hash.startswith("oauth_"):
+    """Verifies a password against stored bcrypt or PBKDF2 hash."""
+    if not stored_hash or stored_hash.startswith("oauth_"):
+        return False
+    
+    if stored_hash.startswith("$2b$") or stored_hash.startswith("$2a$"):
+        if HAS_BCRYPT:
+            try:
+                return bcrypt.checkpw(password.encode("utf-8"), stored_hash.encode("utf-8"))
+            except Exception:
+                return False
+    
+    # PBKDF2 verification
+    if not salt:
         return False
     computed_hash, _ = hash_password(password, salt)
     return hashlib.sha256(computed_hash.encode()).hexdigest() == hashlib.sha256(stored_hash.encode()).hexdigest()
 
+# ----------------- Database Initialization -----------------
+
 def init_db():
     conn = get_db_connection()
+    is_pg = hasattr(conn, "cursor_factory")
     cursor = conn.cursor()
 
+    id_type = "SERIAL PRIMARY KEY" if is_pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    timestamp_type = "TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP" if is_pg else "TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+
     # 1. Users Table (Dual Auth: Local Email/Password + Google OAuth 2.0)
-    cursor.execute("""
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id {id_type},
         username TEXT,
         email TEXT UNIQUE NOT NULL,
         password_hash TEXT,
@@ -52,15 +165,15 @@ def init_db():
         google_id TEXT UNIQUE,
         auth_provider TEXT DEFAULT 'local',
         role TEXT DEFAULT 'analyst',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        last_login TIMESTAMP
+        created_at {timestamp_type},
+        last_login {timestamp_type}
     )
     """)
 
     # 2. User Mailboxes Table (Envelope Encrypted Credentials for Mailbox Sync)
-    cursor.execute("""
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS user_mailboxes (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id {id_type},
         user_id INTEGER NOT NULL,
         provider TEXT NOT NULL,
         email_address TEXT NOT NULL,
@@ -68,18 +181,18 @@ def init_db():
         imap_host TEXT,
         imap_port INTEGER DEFAULT 993,
         is_active INTEGER DEFAULT 1,
-        connected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        last_sync_at TIMESTAMP,
+        connected_at {timestamp_type},
+        last_sync_at {timestamp_type},
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )
     """)
 
-    # 3. ScanHistory Table (Privacy: ZERO full body stored!)
-    cursor.execute("""
+    # 3. ScanHistory Table (ZERO BODY STORAGE: Email bodies are NEVER stored!)
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS scan_history (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id {id_type},
         user_id INTEGER,
-        scan_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        scan_date {timestamp_type},
         sender TEXT NOT NULL,
         sender_domain TEXT,
         subject TEXT NOT NULL,
@@ -95,9 +208,9 @@ def init_db():
     """)
 
     # 4. ThreatIndicators Table
-    cursor.execute("""
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS threat_indicators (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id {id_type},
         scan_id INTEGER NOT NULL,
         indicator_type TEXT NOT NULL,
         description TEXT NOT NULL,
@@ -106,13 +219,13 @@ def init_db():
     )
     """)
 
-    # 5. ReportedDomains Table (Local Blacklist / Threat Intel Feed)
-    cursor.execute("""
+    # 5. ReportedDomains Table (Global Feed vs Personal Blacklist)
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS reported_domains (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        domain TEXT UNIQUE NOT NULL,
+        id {id_type},
+        domain TEXT NOT NULL,
         reason TEXT NOT NULL,
-        reported_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        reported_at {timestamp_type},
         risk_level TEXT DEFAULT 'High',
         is_global INTEGER DEFAULT 1,
         user_id INTEGER,
@@ -120,7 +233,7 @@ def init_db():
     )
     """)
 
-    # Ensure schema migrations if tables already existed with older schemas
+    # Schema migrations for backward compatibility
     migrations = [
         ("users", "ALTER TABLE users ADD COLUMN username TEXT"),
         ("users", "ALTER TABLE users ADD COLUMN email TEXT"),
@@ -141,24 +254,30 @@ def init_db():
     for table, query in migrations:
         try:
             cursor.execute(query)
-        except sqlite3.OperationalError:
-            pass
+            conn.commit()
+        except Exception:
+            if not is_pg:
+                pass
+            else:
+                conn.rollback()
+
     try:
         cursor.execute("UPDATE users SET email = username WHERE (email IS NULL OR email = '') AND username IS NOT NULL")
-    except sqlite3.OperationalError:
+        conn.commit()
+    except Exception:
         pass
 
     # Seed default analyst user if not exists
-    cursor.execute("SELECT id FROM users WHERE email = ? OR username = ?", ("analyst@soc.security", "analyst@soc.security"))
+    cursor.execute("SELECT id FROM users WHERE email = ? OR username = ?" if not is_pg else "SELECT id FROM users WHERE email = %s OR username = %s", ("analyst@soc.security", "analyst@soc.security"))
     if not cursor.fetchone():
         p_hash, p_salt = hash_password("admin123")
-        cursor.execute(
-            """INSERT INTO users (username, email, password_hash, salt, name, role, auth_provider)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            ("analyst@soc.security", "analyst@soc.security", p_hash, p_salt, "SOC Security Analyst", "analyst", "local")
-        )
+        ins_user = "INSERT INTO users (username, email, password_hash, salt, name, role, auth_provider) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        if is_pg:
+            ins_user = ins_user.replace("?", "%s")
+        cursor.execute(ins_user, ("analyst@soc.security", "analyst@soc.security", p_hash, p_salt, "SOC Security Analyst", "analyst", "local"))
+        conn.commit()
 
-    # Seed known threat domains / lookalikes (Global Threat Intelligence Feed)
+    # Seed known threat domains into GLOBAL feed only (is_global = 1, user_id = NULL)
     sample_blacklists = [
         ("arnazon.com", "Typosquatting lookalike targeting Amazon customers ('rn' simulates 'm')", "High"),
         ("paypai.com", "Typosquatting lookalike targeting PayPal (capital 'I' simulates lowercase 'l')", "High"),
@@ -171,80 +290,61 @@ def init_db():
     ]
 
     for domain, reason, risk in sample_blacklists:
-        cursor.execute(
-            """INSERT OR IGNORE INTO reported_domains (domain, reason, risk_level, is_global)
-               VALUES (?, ?, ?, 1)""",
-            (domain.lower(), reason, risk)
-        )
+        check_q = "SELECT id FROM reported_domains WHERE domain = ? AND is_global = 1" if not is_pg else "SELECT id FROM reported_domains WHERE domain = %s AND is_global = 1"
+        cursor.execute(check_q, (domain.lower(),))
+        if not cursor.fetchone():
+            ins_dom = "INSERT INTO reported_domains (domain, reason, risk_level, is_global, user_id) VALUES (?, ?, ?, 1, NULL)"
+            if is_pg:
+                ins_dom = ins_dom.replace("?", "%s")
+            cursor.execute(ins_dom, (domain.lower(), reason, risk))
+            conn.commit()
 
     conn.commit()
+    cursor.close()
     conn.close()
 
 # ----------------- User Management -----------------
 
 def create_user(email: str, password: str = None, name: str = None, auth_provider: str = "local", google_id: str = None, avatar_url: str = None) -> dict:
-    conn = get_db_connection()
-    cursor = conn.cursor()
     email_clean = email.lower().strip()
-    
     pwd_hash = None
     salt = None
     if password:
         pwd_hash, salt = hash_password(password)
     else:
-        # OAuth / external accounts satisfy legacy NOT NULL constraint
         pwd_hash = f"oauth_{auth_provider}_{binascii.hexlify(os.urandom(16)).decode('utf-8')}"
         salt = binascii.hexlify(os.urandom(16)).decode("utf-8")
     
     display_name = name or email_clean.split("@")[0].title()
-
-    cursor.execute("""
+    query = """
         INSERT INTO users (username, email, password_hash, salt, name, avatar_url, google_id, auth_provider)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, (email_clean, email_clean, pwd_hash, salt, display_name, avatar_url, google_id, auth_provider))
-    user_id = cursor.lastrowid
-    conn.commit()
-    conn.close()
+    """
+    user_id = execute_sql(query, (email_clean, email_clean, pwd_hash, salt, display_name, avatar_url, google_id, auth_provider), return_lastrowid=True)
     return get_user_by_id(user_id)
 
 def get_user_by_email(email: str) -> dict:
-    conn = get_db_connection()
-    cursor = conn.cursor()
     clean_email = email.lower().strip()
-    cursor.execute("SELECT * FROM users WHERE email = ? OR username = ?", (clean_email, clean_email))
-    row = cursor.fetchone()
-    conn.close()
-    return dict(row) if row else None
+    return execute_sql("SELECT * FROM users WHERE email = ? OR username = ?", (clean_email, clean_email), fetchone=True)
 
 def get_user_by_id(user_id: int) -> dict:
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT id, username, email, name, avatar_url, google_id, auth_provider, role, created_at, last_login FROM users WHERE id = ?", (user_id,))
-    row = cursor.fetchone()
-    conn.close()
-    return dict(row) if row else None
+    return execute_sql(
+        "SELECT id, username, email, name, avatar_url, google_id, auth_provider, role, created_at, last_login FROM users WHERE id = ?",
+        (user_id,), fetchone=True
+    )
 
 def get_or_create_google_user(email: str, google_id: str, name: str, avatar_url: str) -> dict:
-    conn = get_db_connection()
-    cursor = conn.cursor()
     clean_email = email.lower().strip()
-    cursor.execute("SELECT * FROM users WHERE google_id = ? OR email = ? OR username = ?", (google_id, clean_email, clean_email))
-    row = cursor.fetchone()
-    
-    if row:
-        user = dict(row)
-        # Update google_id and avatar if missing
-        cursor.execute("""
+    user = execute_sql("SELECT * FROM users WHERE google_id = ? OR email = ? OR username = ?", (google_id, clean_email, clean_email), fetchone=True)
+    if user:
+        execute_sql("""
             UPDATE users SET google_id = ?, avatar_url = COALESCE(?, avatar_url),
             name = COALESCE(?, name), last_login = CURRENT_TIMESTAMP WHERE id = ?
         """, (google_id, avatar_url, name, user["id"]))
-        conn.commit()
-        conn.close()
         return get_user_by_id(user["id"])
     else:
-        conn.close()
         return create_user(
-            email=email,
+            email=clean_email,
             password=None,
             name=name,
             auth_provider="google",
@@ -253,93 +353,69 @@ def get_or_create_google_user(email: str, google_id: str, name: str, avatar_url:
         )
 
 def update_user_last_login(user_id: int):
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?", (user_id,))
-    conn.commit()
-    conn.close()
+    execute_sql("UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?", (user_id,))
 
-# ----------------- User Mailboxes (Encrypted) -----------------
+# ----------------- User Mailboxes (AES-256-GCM Envelope Encrypted) -----------------
 
 def add_user_mailbox(user_id: int, provider: str, email_address: str, plaintext_creds: str, imap_host: str = None, imap_port: int = 993) -> int:
     """Stores mailbox with Envelope Encryption (AES-256-GCM). Plaintext is never saved."""
     encrypted_creds = encrypt_credential(plaintext_creds)
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    # Check if mailbox already connected for this user
-    cursor.execute("SELECT id FROM user_mailboxes WHERE user_id = ? AND email_address = ?", (user_id, email_address.lower().strip()))
-    existing = cursor.fetchone()
+    clean_email = email_address.lower().strip()
+    existing = execute_sql("SELECT id FROM user_mailboxes WHERE user_id = ? AND email_address = ?", (user_id, clean_email), fetchone=True)
     if existing:
-        cursor.execute("""
+        execute_sql("""
             UPDATE user_mailboxes 
-            SET encrypted_credentials = ?, imap_host = ?, imap_port = ?, is_active = 1, connected_at = CURRENT_TIMESTAMP
+            SET provider = ?, encrypted_credentials = ?, imap_host = ?, imap_port = ?, is_active = 1, connected_at = CURRENT_TIMESTAMP
             WHERE id = ?
-        """, (encrypted_creds, imap_host, imap_port, existing["id"]))
-        mb_id = existing["id"]
+        """, (provider, encrypted_creds, imap_host, imap_port, existing["id"]))
+        return existing["id"]
     else:
-        cursor.execute("""
+        mb_id = execute_sql("""
             INSERT INTO user_mailboxes (user_id, provider, email_address, encrypted_credentials, imap_host, imap_port)
             VALUES (?, ?, ?, ?, ?, ?)
-        """, (user_id, provider, email_address.lower().strip(), encrypted_creds, imap_host, imap_port))
-        mb_id = cursor.lastrowid
-        
-    conn.commit()
-    conn.close()
-    return mb_id
+        """, (user_id, provider, clean_email, encrypted_creds, imap_host, imap_port), return_lastrowid=True)
+        return mb_id
 
 def get_user_mailboxes(user_id: int) -> list:
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
+    return execute_sql("""
         SELECT id, user_id, provider, email_address, imap_host, imap_port, is_active, connected_at, last_sync_at
         FROM user_mailboxes WHERE user_id = ? ORDER BY connected_at DESC
-    """, (user_id,))
-    rows = cursor.fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    """, (user_id,), fetchall=True)
 
 def get_mailbox_with_decrypted_creds(mailbox_id: int, user_id: int = None) -> dict:
-    conn = get_db_connection()
-    cursor = conn.cursor()
     if user_id:
-        cursor.execute("SELECT * FROM user_mailboxes WHERE id = ? AND user_id = ?", (mailbox_id, user_id))
+        mb = execute_sql("SELECT * FROM user_mailboxes WHERE id = ? AND user_id = ?", (mailbox_id, user_id), fetchone=True)
     else:
-        cursor.execute("SELECT * FROM user_mailboxes WHERE id = ?", (mailbox_id,))
-    row = cursor.fetchone()
-    conn.close()
-    if not row:
+        mb = execute_sql("SELECT * FROM user_mailboxes WHERE id = ?", (mailbox_id,), fetchone=True)
+    if not mb:
         return None
-    
-    mb = dict(row)
     mb["credentials"] = decrypt_credential(mb["encrypted_credentials"])
     return mb
 
 def delete_user_mailbox(mailbox_id: int, user_id: int) -> bool:
     conn = get_db_connection()
+    is_pg = hasattr(conn, "cursor_factory")
     cursor = conn.cursor()
-    cursor.execute("DELETE FROM user_mailboxes WHERE id = ? AND user_id = ?", (mailbox_id, user_id))
+    del_q = "DELETE FROM user_mailboxes WHERE id = ? AND user_id = ?" if not is_pg else "DELETE FROM user_mailboxes WHERE id = %s AND user_id = %s"
+    cursor.execute(del_q, (mailbox_id, user_id))
     affected = cursor.rowcount > 0
     conn.commit()
+    cursor.close()
     conn.close()
     return affected
 
-# ----------------- Scan History & Audit Log -----------------
+# ----------------- Scan History & Audit Log (Tenant-Isolated, Zero Body Storage) -----------------
 
 def save_scan_result(sender, subject, risk_score, verdict, input_type, technical_score, link_score, ai_score, indicators, override_applied=False, user_id=None):
     """
     Saves scan metadata and threat indicators adhering to Zero Body Storage policy.
     Raw email text is NOT saved.
     """
-    conn = get_db_connection()
-    cursor = conn.cursor()
-
-    # Extract domain from sender
     sender_domain = ""
     if "@" in sender:
         sender_domain = sender.split("@")[-1].strip().strip(">").strip()
 
-    cursor.execute("""
+    scan_id = execute_sql("""
         INSERT INTO scan_history (
             user_id, sender, sender_domain, subject, final_risk_score,
             verdict, input_type, technical_score, link_score, ai_score, override_applied
@@ -347,11 +423,10 @@ def save_scan_result(sender, subject, risk_score, verdict, input_type, technical
     """, (
         user_id, sender, sender_domain, subject, risk_score,
         verdict, input_type, technical_score, link_score, ai_score, 1 if override_applied else 0
-    ))
-    scan_id = cursor.lastrowid
+    ), return_lastrowid=True)
 
     for ind in indicators:
-        cursor.execute("""
+        execute_sql("""
             INSERT INTO threat_indicators (scan_id, indicator_type, description, severity)
             VALUES (?, ?, ?, ?)
         """, (
@@ -361,16 +436,12 @@ def save_scan_result(sender, subject, risk_score, verdict, input_type, technical
             ind.get("severity", "Medium")
         ))
 
-    conn.commit()
-    conn.close()
     return scan_id
 
 def get_scan_history(limit=50, user_id=None):
     """Fetches scan history with tenant isolation. If user_id is provided, filters by user."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
     if user_id:
-        cursor.execute("""
+        return execute_sql("""
             SELECT h.*, COUNT(t.id) as threat_count
             FROM scan_history h
             LEFT JOIN threat_indicators t ON h.id = t.scan_id
@@ -378,94 +449,84 @@ def get_scan_history(limit=50, user_id=None):
             GROUP BY h.id
             ORDER BY h.scan_date DESC
             LIMIT ?
-        """, (user_id, limit))
+        """, (user_id, limit), fetchall=True)
     else:
-        cursor.execute("""
+        return execute_sql("""
             SELECT h.*, COUNT(t.id) as threat_count
             FROM scan_history h
             LEFT JOIN threat_indicators t ON h.id = t.scan_id
             GROUP BY h.id
             ORDER BY h.scan_date DESC
             LIMIT ?
-        """, (limit,))
-    rows = cursor.fetchall()
-    history = [dict(row) for row in rows]
-    conn.close()
-    return history
+        """, (limit,), fetchall=True)
 
 def clear_scan_history(user_id=None):
     """Purge scan records and threat indicators. Scoped to user_id if provided."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
     if user_id:
-        cursor.execute("""
+        execute_sql("""
             DELETE FROM threat_indicators WHERE scan_id IN (
                 SELECT id FROM scan_history WHERE user_id = ?
             )
         """, (user_id,))
-        cursor.execute("DELETE FROM scan_history WHERE user_id = ?", (user_id,))
+        execute_sql("DELETE FROM scan_history WHERE user_id = ?", (user_id,))
     else:
-        cursor.execute("DELETE FROM threat_indicators")
-        cursor.execute("DELETE FROM scan_history")
-    conn.commit()
-    conn.close()
+        execute_sql("DELETE FROM threat_indicators")
+        execute_sql("DELETE FROM scan_history")
 
 def get_scan_details(scan_id, user_id=None):
-    conn = get_db_connection()
-    cursor = conn.cursor()
     if user_id:
-        cursor.execute("SELECT * FROM scan_history WHERE id = ? AND (user_id = ? OR user_id IS NULL)", (scan_id, user_id))
+        scan = execute_sql("SELECT * FROM scan_history WHERE id = ? AND (user_id = ? OR user_id IS NULL)", (scan_id, user_id), fetchone=True)
     else:
-        cursor.execute("SELECT * FROM scan_history WHERE id = ?", (scan_id,))
-    scan = cursor.fetchone()
+        scan = execute_sql("SELECT * FROM scan_history WHERE id = ?", (scan_id,), fetchone=True)
     if not scan:
-        conn.close()
         return None
     
-    cursor.execute("SELECT * FROM threat_indicators WHERE scan_id = ?", (scan_id,))
-    indicators = [dict(row) for row in cursor.fetchall()]
-    conn.close()
-    
+    indicators = execute_sql("SELECT * FROM threat_indicators WHERE scan_id = ?", (scan_id,), fetchall=True)
     result = dict(scan)
     result["indicators"] = indicators
     return result
 
-# ----------------- Threat DB (Reported Domains) -----------------
+# ----------------- Threat Feeds (Global Feed vs Personal Blacklist) -----------------
+
+def get_global_threat_feed():
+    """Returns official global threat intelligence feed (pre-seeded threats)."""
+    return execute_sql("SELECT * FROM reported_domains WHERE is_global = 1 ORDER BY reported_at DESC", fetchall=True)
+
+def get_user_personal_blacklist(user_id: int):
+    """Returns strictly the user's personal blacklisted domains (starts clean/empty)."""
+    if not user_id:
+        return []
+    return execute_sql("SELECT * FROM reported_domains WHERE is_global = 0 AND user_id = ? ORDER BY reported_at DESC", (user_id,), fetchall=True)
 
 def get_reported_domains(user_id=None):
-    """Returns global threat intelligence feed along with user's personal blacklist."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
+    """Returns combined domains for scanning engine lookup (global feed + user personal)."""
     if user_id:
-        cursor.execute("""
+        return execute_sql("""
             SELECT * FROM reported_domains 
             WHERE is_global = 1 OR user_id = ? 
             ORDER BY is_global DESC, reported_at DESC
-        """, (user_id,))
+        """, (user_id,), fetchall=True)
     else:
-        cursor.execute("SELECT * FROM reported_domains ORDER BY is_global DESC, reported_at DESC")
-    domains = [dict(row) for row in cursor.fetchall()]
-    conn.close()
-    return domains
+        return execute_sql("SELECT * FROM reported_domains ORDER BY is_global DESC, reported_at DESC", fetchall=True)
 
 def add_reported_domain(domain, reason, risk_level="High", is_global=False, user_id=None):
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    domain = domain.lower().strip()
-    cursor.execute("""
-        INSERT OR REPLACE INTO reported_domains (domain, reason, risk_level, is_global, user_id, reported_at)
-        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-    """, (domain, reason, risk_level, 1 if is_global else 0, user_id))
-    conn.commit()
-    conn.close()
+    clean_domain = domain.lower().strip()
+    execute_sql("""
+        INSERT INTO reported_domains (domain, reason, risk_level, is_global, user_id)
+        VALUES (?, ?, ?, ?, ?)
+    """, (clean_domain, reason, risk_level, 1 if is_global else 0, user_id))
 
 def delete_reported_domain(domain_id, user_id=None):
     conn = get_db_connection()
+    is_pg = hasattr(conn, "cursor_factory")
     cursor = conn.cursor()
     if user_id:
-        # Non-admin users can only delete their own entries, not global feeds
-        cursor.execute("DELETE FROM reported_domains WHERE id = ? AND (user_id = ? OR is_global = 0)", (domain_id, user_id))
+        # User can only delete their own personal entry, never global feed
+        del_q = "DELETE FROM reported_domains WHERE id = ? AND user_id = ? AND is_global = 0" if not is_pg else "DELETE FROM reported_domains WHERE id = %s AND user_id = %s AND is_global = 0"
+        cursor.execute(del_q, (domain_id, user_id))
     else:
-        cursor.execute("DELETE FROM reported_domains WHERE id = ?", (domain_id,))
+        del_q = "DELETE FROM reported_domains WHERE id = ?" if not is_pg else "DELETE FROM reported_domains WHERE id = %s"
+        cursor.execute(del_q, (domain_id,))
     conn.commit()
+    cursor.close()
     conn.close()

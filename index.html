@@ -373,7 +373,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label for="inp-sender" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Sender *</label>
-                    <input id="inp-sender" type="text" placeholder="alerts@bank-verify.xyz" class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
+                    <input id="inp-sender" type="text" placeholder="alerts@bank-verify.xyz" class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono placeholder:text-slate-400" />
                   </div>
                   <div>
                     <label for="inp-replyto" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Reply-To (Optional)</label>
@@ -650,11 +650,11 @@
 
               <form id="blacklist-form" class="flex flex-col sm:flex-row gap-2">
                 <input id="bl-domain" type="text" placeholder="e.g. evil-phish.xyz" class="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" required />
-                <input id="bl-reason" type="text" placeholder="Reason (e.g. Credential harvesting)" class="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500" />
+                <input id="bl-reason" type="text" placeholder="Reason (e.g. Credential harvesting)" class="flex-1 px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 placeholder:text-slate-400" />
                 <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition whitespace-nowrap">Add Domain</button>
               </form>
 
-              <div id="blacklist-items" class="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-100 dark:border-slate-800 rounded-xl overflow-hidden max-h-64 overflow-y-auto"></div>
+              <div id="blacklist-items" class="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-100 dark:border-slate-800 rounded-xl max-h-72 overflow-y-auto p-1 space-y-1.5"></div>
             </div>
           </div>
         </section>
@@ -682,7 +682,7 @@
   </nav>
 
   <!-- Real Authentication Modal (Google Identity Services + Real Email/Passkey) -->
-  <div id="auth-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="auth-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 rounded-2xl max-w-md w-full p-6 space-y-5 fade-up shadow-2xl">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2.5">
@@ -751,48 +751,102 @@
   </div>
 
   <!-- Connect Mailbox Modal -->
-  <div id="mailbox-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 rounded-2xl max-w-md w-full p-6 space-y-4 fade-up shadow-2xl">
+  <!-- Connect Mailbox Modal (3-Way Incremental Sync + Forward-to-Scan) -->
+  <div id="mailbox-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="modal-card bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 rounded-2xl max-w-lg w-full p-6 space-y-5 fade-up shadow-2xl relative">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-bold">Connect Email Account</h3>
-        <button id="close-mailbox-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center">
+            <i data-lucide="mail" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold">Connect Email Account</h3>
+            <p class="text-[11px] font-mono text-slate-500">Incremental 3-Way Sync &amp; Zero-Permission Fallback</p>
+          </div>
+        </div>
+        <button id="close-mailbox-modal" aria-label="Close modal" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <p class="text-xs text-slate-500">
-        Connect your IMAP mailbox (e.g. Gmail, Outlook, Yahoo) to monitor incoming emails. Credentials are encrypted on the server with AES-256-GCM.
-      </p>
+      <!-- Mailbox Connect Tabs -->
+      <div class="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-darkBg rounded-xl text-[11px] font-medium text-slate-600 dark:text-slate-400">
+        <button id="tab-mb-gmail" class="py-1.5 px-2 rounded-lg bg-white dark:bg-darkCard text-blue-600 dark:text-blue-400 font-semibold shadow-sm transition text-center">Gmail</button>
+        <button id="tab-mb-ms" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">Outlook</button>
+        <button id="tab-mb-imap" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">IMAP SSL</button>
+        <button id="tab-mb-fwd" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">Forward</button>
+      </div>
 
-      <form id="imap-connect-form" class="space-y-3">
-        <div>
-          <label for="imap-email-input" class="block text-xs font-medium text-slate-500 mb-1">Email Address</label>
-          <input id="imap-email-input" type="email" placeholder="you@gmail.com" required class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
+      <!-- Panes -->
+      <!-- 1. Gmail 1-Click OAuth -->
+      <div id="pane-mb-gmail" class="space-y-3">
+        <div class="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 text-xs text-slate-600 dark:text-slate-300">
+          <p class="font-semibold text-blue-700 dark:text-blue-300 mb-1">Official Google OAuth 2.0 (Incremental Consent)</p>
+          <p class="text-[11px]">Connect your Gmail inbox directly via official Google API. ShieldMail only requests <code class="font-mono bg-blue-100/50 dark:bg-blue-900/40 px-1 rounded">gmail.readonly</code> permission. Refresh tokens are AES-256-GCM encrypted.</p>
         </div>
-        <div>
-          <label for="imap-host-input" class="block text-xs font-medium text-slate-500 mb-1">IMAP Host</label>
-          <input id="imap-host-input" type="text" placeholder="imap.gmail.com" required class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
-        </div>
-        <div>
-          <label for="imap-pass-input" class="block text-xs font-medium text-slate-500 mb-1">App Password</label>
-          <input id="imap-pass-input" type="password" placeholder="16-character App Password" required class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500" />
-          <p class="text-[10px] text-slate-400 mt-1">Note: Gmail and Yahoo require an App Password generated in account security settings.</p>
-        </div>
-        <button type="submit" id="imap-submit-btn" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center justify-center gap-2">
-          <span>Connect Mailbox</span>
+        <button id="btn-oauth-gmail" type="button" class="w-full py-2.5 px-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-800 dark:text-slate-100 text-xs font-semibold shadow-sm transition flex items-center justify-center gap-2.5">
+          <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+          </svg>
+          <span>Connect Gmail via Google OAuth</span>
         </button>
-      </form>
-    </div>
-  </div>
+      </div>
 
-  <!-- Confirm Clear History Modal -->
-  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 rounded-2xl max-w-sm w-full p-5 space-y-4 fade-up shadow-xl">
-      <h3 class="text-sm font-bold">Reset Scan Audit Log?</h3>
-      <p class="text-xs text-slate-500">This removes all stored scan metadata rows from the database.</p>
-      <div class="flex justify-end gap-2">
-        <button id="cancel-clear-btn" class="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">Cancel</button>
-        <button id="confirm-clear-btn" class="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">Reset Log</button>
+      <!-- 2. Microsoft 365 / Outlook OAuth -->
+      <div id="pane-mb-ms" class="hidden space-y-3">
+        <div class="p-3.5 rounded-xl bg-sky-50/70 dark:bg-sky-500/10 border border-sky-100 dark:border-sky-500/20 text-xs text-slate-600 dark:text-slate-300">
+          <p class="font-semibold text-sky-700 dark:text-sky-300 mb-1">Microsoft Entra ID (Graph API)</p>
+          <p class="text-[11px]">Connect your Outlook, Hotmail, or Microsoft 365 enterprise mailbox via official Microsoft Graph API with <code class="font-mono bg-sky-100/50 dark:bg-sky-900/40 px-1 rounded">Mail.Read</code> scope.</p>
+        </div>
+        <button id="btn-oauth-ms" type="button" class="w-full py-2.5 px-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-800 dark:text-slate-100 text-xs font-semibold shadow-sm transition flex items-center justify-center gap-2.5">
+          <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 23 23">
+            <path fill="#f35325" d="M1 1h10v10H1z"/>
+            <path fill="#81bc06" d="M12 1h10v10H12z"/>
+            <path fill="#05a6f0" d="M1 12h10v10H1z"/>
+            <path fill="#ffba08" d="M12 12h10v10H12z"/>
+          </svg>
+          <span>Connect Outlook / Microsoft 365</span>
+        </button>
+      </div>
+
+      <!-- 3. Universal IMAP SSL -->
+      <div id="pane-mb-imap" class="hidden space-y-3">
+        <form id="imap-connect-form" class="space-y-3">
+          <div>
+            <label for="imap-email-input" class="block text-xs font-medium text-slate-500 mb-1">Email Address</label>
+            <input id="imap-email-input" type="email" placeholder="you@company.com" required class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
+          </div>
+          <div>
+            <label for="imap-host-input" class="block text-xs font-medium text-slate-500 mb-1">IMAP Host (Auto-detected if empty)</label>
+            <input id="imap-host-input" type="text" placeholder="imap.mail.me.com / imappro.zoho.com" class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
+          </div>
+          <div>
+            <label for="imap-pass-input" class="block text-xs font-medium text-slate-500 mb-1">App-Specific Password</label>
+            <input id="imap-pass-input" type="password" placeholder="16-character App Password" required class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
+            <p class="text-[10px] text-slate-400 mt-1">Requires 2FA App Password for Yahoo, iCloud, Zoho, or Custom IMAP.</p>
+          </div>
+          <button type="submit" id="imap-submit-btn" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center justify-center gap-2">
+            <span>Connect Universal IMAP</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- 4. Zero-Permission Forward-to-Scan -->
+      <div id="pane-mb-fwd" class="hidden space-y-3">
+        <div class="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 text-xs text-slate-600 dark:text-slate-300">
+          <p class="font-semibold text-emerald-700 dark:text-emerald-300 mb-1">Zero-Permission Forwarding</p>
+          <p class="text-[11px]">Don't want to grant mailbox access? Simply forward any suspicious email to your dedicated ShieldMail intake address. Our webhook will automatically scan attachments, links, and headers in RAM without storing your email body.</p>
+        </div>
+        <div class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700">
+          <input id="fwd-scan-address" type="text" readonly value="scan@shieldmail-tau.vercel.app" class="flex-1 text-xs font-mono bg-transparent outline-none text-slate-800 dark:text-slate-200" />
+          <button id="btn-copy-fwd-addr" type="button" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition flex items-center gap-1">
+            <i data-lucide="copy" class="w-3 h-3"></i>
+            <span>Copy</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -810,6 +864,60 @@
     };
 
     // Clean application state backed 100% by live APIs
+    
+    // Inline SVG Icon Library (Zero CDN Dependency - Crisp in Light & Dark Mode)
+    const SVG_ICONS = {
+      'shield': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+      'shield-alert': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+      'shield-check': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
+      'shield-x': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>',
+      'alert-triangle': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+      'bell': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+      'sun': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>',
+      'moon': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+      'lock': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+      'plus': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+      'search': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+      'refresh-cw': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',
+      'rotate-ccw': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+      'trash-2': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
+      'check': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+      'check-circle': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+      'check-circle-2': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>',
+      'x': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+      'external-link': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+      'mail': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>',
+      'mail-check': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h9"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/><polyline points="16 19 18 21 22 17"/></svg>',
+      'inbox': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
+      'file-text': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>',
+      'file-up': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 12v6"/><path d="m15 15-3-3-3 3"/></svg>',
+      'layout-grid': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
+      'sliders-horizontal': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></svg>',
+      'scan-search': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>',
+      'copy': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+      'eye': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+      'clock': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+      'percent': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>',
+      'arrow-right': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>',
+      'chevron-right': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+      'download': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+      'share-2': '<svg viewBox="0 0 24 24" class="w-full h-full" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>'
+    };
+
+    function renderAllIcons(container = document) {
+      const elements = container.querySelectorAll('[data-lucide]');
+      elements.forEach(el => {
+        const iconName = el.getAttribute('data-lucide');
+        if (SVG_ICONS[iconName]) {
+          const wrapper = document.createElement('span');
+          wrapper.className = el.className || 'w-4 h-4 inline-block';
+          wrapper.innerHTML = SVG_ICONS[iconName];
+          wrapper.setAttribute('aria-hidden', 'true');
+          el.parentNode.replaceChild(wrapper, el);
+        }
+      });
+    }
+
     const state = {
       activeView: 'dashboard',
       activeSubtab: 'flags',
@@ -1230,7 +1338,7 @@
             </div>`;
         }).join('');
       }
-      if (window.lucide) lucide.createIcons();
+      renderAllIcons();
     }
 
     // -------------------------------------------------------------
@@ -1376,17 +1484,54 @@
 
       if (tab === 'flags') {
         const indicators = r.indicators || [];
+        const topBar = `
+          <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
+            <span class="text-[11px] font-mono text-slate-500 uppercase tracking-wider font-semibold">Glass-Box Forensic Signals (${indicators.length})</span>
+            <button id="copy-json-report-btn" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              <span id="copy-btn-text">Copy JSON Report</span>
+            </button>
+          </div>
+        `;
+
         if (!indicators.length) {
-          container.innerHTML = `<div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs flex items-center gap-2"><i data-lucide="check-circle" class="w-4 h-4"></i> No suspicious indicators detected. Email passed all cryptographic and AI checks.</div>`;
+          container.innerHTML = topBar + `<div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs flex items-center gap-2"><i data-lucide="check-circle" class="w-4 h-4"></i> No suspicious indicators detected. Email passed all cryptographic and AI checks.</div>`;
         } else {
-          container.innerHTML = indicators.map(ind => `
-            <div class="p-3 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 flex items-start gap-2.5">
-              <span class="w-2 h-2 rounded-full bg-rose-500 mt-1.5 shrink-0"></span>
-              <div class="flex-1 min-w-0">
-                <span class="font-mono text-[10px] uppercase font-semibold text-rose-500">[${escapeHtml(ind.type || 'THREAT')}]</span>
-                <p class="text-xs text-slate-800 dark:text-slate-200 mt-0.5">${escapeHtml(ind.description || ind.detail || ind)}</p>
+          container.innerHTML = topBar + `<div class="space-y-2">` + indicators.map(ind => {
+            const sev = ind.severity || 'Medium';
+            let sevCls = 'bg-blue-500/15 text-blue-600 dark:text-blue-400';
+            if (sev === 'Critical') sevCls = 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
+            else if (sev === 'High') sevCls = 'bg-amber-500/15 text-amber-600 dark:text-amber-400';
+
+            return `
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">${escapeHtml(ind.rule_id || 'RULE-SIG')}</span>
+                  <span class="font-mono text-[10px] uppercase font-semibold text-rose-500">[${escapeHtml(ind.type || 'THREAT')}]</span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase ${sevCls}">${escapeHtml(sev)}</span>
+                  <span class="text-[10px] font-mono font-bold text-rose-500">+${ind.weight || 25}</span>
+                </div>
               </div>
-            </div>`).join('');
+              <p class="text-xs text-slate-800 dark:text-slate-200">${escapeHtml(ind.description || ind.detail || ind)}</p>
+            </div>`;
+          }).join('') + `</div>`;
+        }
+
+        const copyBtn = document.getElementById('copy-json-report-btn');
+        if (copyBtn) {
+          copyBtn.onclick = () => {
+            navigator.clipboard.writeText(JSON.stringify(r, null, 2)).then(() => {
+              const label = document.getElementById('copy-btn-text');
+              if (label) label.textContent = 'Copied!';
+              showToast('Forensic JSON report copied to clipboard.');
+              setTimeout(() => { if (label) label.textContent = 'Copy JSON Report'; }, 2000);
+            }).catch(() => {
+              showToast('Failed to copy report to clipboard.');
+            });
+          };
         }
       } else if (tab === 'links') {
         const links = r.unshortened_urls || r.links || [];
@@ -1422,7 +1567,7 @@
               </div>` : ''}
           </div>`;
       }
-      if (window.lucide) lucide.createIcons();
+      renderAllIcons();
     }
 
     // -------------------------------------------------------------
@@ -1539,7 +1684,7 @@
             </button>
           </div>
         `;
-        if (window.lucide) lucide.createIcons();
+        renderAllIcons();
         return;
       }
 
@@ -1555,6 +1700,14 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${badgeCls}">${risk}% RISK</span>
                 <span class="text-[11px] font-mono text-slate-400">${escapeHtml(m.date || 'Recent')}</span>
+                ${(m.badges || []).map(b => {
+                  let bClass = 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20';
+                  if (b.includes('Wire')) bClass = 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20';
+                  else if (b.includes('First-Time')) bClass = 'bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/20';
+                  else if (b.includes('Trusted')) bClass = 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
+                  else if (b.includes('Link')) bClass = 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
+                  return `<span class="px-2 py-0.5 rounded-md text-[9px] font-semibold border ${bClass}">${escapeHtml(b)}</span>`;
+                }).join(' ')}
               </div>
               <p class="text-sm font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(m.subject)}</p>
               <p class="text-xs font-mono text-slate-500 truncate">${escapeHtml(m.sender)}</p>
@@ -1564,7 +1717,7 @@
             </div>
           </div>`;
       }).join('');
-      if (window.lucide) lucide.createIcons();
+      renderAllIcons();
     }
 
     async function scanInboxItem(msgId) {
@@ -1626,7 +1779,7 @@
             </button>
           </div>`).join('');
       }
-      if (window.lucide) lucide.createIcons();
+      renderAllIcons();
     }
 
     async function deleteBlacklistDomain(id) {
@@ -1640,6 +1793,105 @@
     }
 
     // -------------------------------------------------------------
+        // -------------------------------------------------------------
+    // MODAL DISMISSAL & ACCESSIBILITY HANDLERS
+    // -------------------------------------------------------------
+    function closeAllModals() {
+      const am = document.getElementById('auth-modal');
+      const mm = document.getElementById('mailbox-modal');
+      const cm = document.getElementById('confirm-modal');
+      if (am) am.classList.add('hidden');
+      if (mm) mm.classList.add('hidden');
+      if (cm) cm.classList.add('hidden');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllModals();
+    });
+
+    // Wire up backdrop dismissal
+    ['auth-modal', 'mailbox-modal', 'confirm-modal'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('click', (e) => {
+          if (e.target.id === id) closeAllModals();
+        });
+      }
+    });
+
+    // Close buttons
+    const cAuth = document.getElementById('close-auth-modal');
+    if (cAuth) cAuth.addEventListener('click', closeAllModals);
+    const cMb = document.getElementById('close-mailbox-modal');
+    if (cMb) cMb.addEventListener('click', closeAllModals);
+
+    // Mailbox Modal 4-Tab Switching
+    function setupMailboxModalTabs() {
+      const tabs = ['gmail', 'ms', 'imap', 'fwd'];
+      tabs.forEach(t => {
+        const btn = document.getElementById(`tab-mb-${t}`);
+        const pane = document.getElementById(`pane-mb-${t}`);
+        if (!btn || !pane) return;
+
+        btn.onclick = () => {
+          tabs.forEach(other => {
+            const b = document.getElementById(`tab-mb-${other}`);
+            const p = document.getElementById(`pane-mb-${other}`);
+            if (b && p) {
+              if (other === t) {
+                b.className = 'py-1.5 px-2 rounded-lg bg-white dark:bg-darkCard text-blue-600 dark:text-blue-400 font-semibold shadow-sm transition text-center';
+                p.classList.remove('hidden');
+              } else {
+                b.className = 'py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center';
+                p.classList.add('hidden');
+              }
+            }
+          });
+        };
+      });
+
+      // OAuth Connect Buttons
+      const btnGmail = document.getElementById('btn-oauth-gmail');
+      if (btnGmail) {
+        btnGmail.onclick = async () => {
+          try {
+            const res = await fetch('/api/auth/google/mailbox/url');
+            const data = await res.json();
+            if (data.url) window.location.href = data.url;
+            else showToast(data.error || 'Google OAuth unavailable.');
+          } catch (e) {
+            showToast('Failed to start Google OAuth.');
+          }
+        };
+      }
+
+      const btnMs = document.getElementById('btn-oauth-ms');
+      if (btnMs) {
+        btnMs.onclick = async () => {
+          try {
+            const res = await fetch('/api/auth/microsoft/mailbox/url');
+            const data = await res.json();
+            if (data.url) window.location.href = data.url;
+            else showToast(data.error || 'Microsoft OAuth unavailable.');
+          } catch (e) {
+            showToast('Failed to start Microsoft OAuth.');
+          }
+        };
+      }
+
+      // Copy Forward Address Button
+      const btnCopyFwd = document.getElementById('btn-copy-fwd-addr');
+      if (btnCopyFwd) {
+        btnCopyFwd.onclick = () => {
+          const inp = document.getElementById('fwd-scan-address');
+          if (inp) {
+            navigator.clipboard.writeText(inp.value);
+            showToast('Scan intake address copied to clipboard.');
+          }
+        };
+      }
+    }
+
     // EVENT LISTENERS & LIFECYCLE
     // -------------------------------------------------------------
     document.addEventListener('DOMContentLoaded', () => {
@@ -1965,8 +2217,27 @@
       loadBlacklist();
       switchView('dashboard');
 
-      if (window.lucide) lucide.createIcons();
+      renderAllIcons();
     });
   </script>
+<!-- Mobile Bottom Navigation Bar (< 768px screens) -->
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-darkCard/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-4 py-2 flex items-center justify-around shadow-lg">
+    <button onclick="switchView('dashboard')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
+      <i data-lucide="layout-grid" class="w-5 h-5"></i>
+      <span>Overview</span>
+    </button>
+    <button onclick="switchView('scanner')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
+      <i data-lucide="scan-search" class="w-5 h-5"></i>
+      <span>Scanner</span>
+    </button>
+    <button onclick="switchView('inbox')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
+      <i data-lucide="inbox" class="w-5 h-5"></i>
+      <span>Inbox</span>
+    </button>
+    <button onclick="switchView('security')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
+      <i data-lucide="shield" class="w-5 h-5"></i>
+      <span>Security</span>
+    </button>
+  </nav>
 </body>
 </html>

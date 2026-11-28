@@ -4,6 +4,9 @@ import ipaddress
 import urllib.parse
 import requests
 
+# Set default socket timeout so unshortener DNS probes never hang indefinitely
+socket.setdefaulttimeout(2.5)
+
 # Private and cloud-internal IP networks that must be blocked to prevent SSRF
 BLOCKED_IP_NETWORKS = [
     ipaddress.ip_network("127.0.0.0/8"),       # Loopback

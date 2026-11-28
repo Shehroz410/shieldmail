@@ -18,20 +18,75 @@ def calculate_verdict(final_score: float) -> tuple[str, str, str]:
     else:
         return "High Risk / Phishing", "red", "CRITICAL THREAT / PHISHING"
 
+def assign_rule_id_and_weight(ind: dict, idx: int) -> dict:
+    """Ensures every indicator has an explicit Glass-Box Rule ID, severity badge, and risk weight."""
+    ind_copy = dict(ind)
+    itype = ind_copy.get("type", "").lower()
+    
+    if not ind_copy.get("rule_id"):
+        if "ssrf" in itype:
+            ind_copy["rule_id"] = "RULE-SSRF-01"
+            ind_copy["weight"] = 35
+        elif "hidden link" in itype or "mismatch" in itype:
+            ind_copy["rule_id"] = "RULE-LINK-MISMATCH-02"
+            ind_copy["weight"] = 30
+        elif "safe browsing" in itype:
+            ind_copy["rule_id"] = "RULE-GSB-INTEL-03"
+            ind_copy["weight"] = 35
+        elif "blacklist" in itype:
+            ind_copy["rule_id"] = "RULE-BLACKLIST-04"
+            ind_copy["weight"] = 30
+        elif "raw ip" in itype:
+            ind_copy["rule_id"] = "RULE-RAW-IP-05"
+            ind_copy["weight"] = 20
+        elif "quishing" in itype or "qr" in itype:
+            ind_copy["rule_id"] = "RULE-QUISHING-QR-06"
+            ind_copy["weight"] = 35
+        elif "executable" in itype or "critical dangerous" in itype:
+            ind_copy["rule_id"] = "RULE-ATTACH-CRITICAL-07"
+            ind_copy["weight"] = 35
+        elif "archive" in itype or "macro" in itype:
+            ind_copy["rule_id"] = "RULE-ATTACH-HIGH-08"
+            ind_copy["weight"] = 25
+        elif "prompt injection" in itype:
+            ind_copy["rule_id"] = "RULE-AI-INJECTION-09"
+            ind_copy["weight"] = 40
+        elif "spoof" in itype or "lookalike" in itype:
+            ind_copy["rule_id"] = "RULE-HDR-SPOOF-10"
+            ind_copy["weight"] = 35
+        elif "spf" in itype:
+            ind_copy["rule_id"] = "RULE-AUTH-SPF-11"
+            ind_copy["weight"] = 20
+        elif "dkim" in itype:
+            ind_copy["rule_id"] = "RULE-AUTH-DKIM-12"
+            ind_copy["weight"] = 20
+        elif "dmarc" in itype:
+            ind_copy["rule_id"] = "RULE-AUTH-DMARC-13"
+            ind_copy["weight"] = 30
+        elif "reply-to" in itype:
+            ind_copy["rule_id"] = "RULE-HDR-REPLYTO-14"
+            ind_copy["weight"] = 25
+        elif "tld" in itype:
+            ind_copy["rule_id"] = "RULE-SUSP-TLD-15"
+            ind_copy["weight"] = 15
+        else:
+            ind_copy["rule_id"] = f"RULE-GENERIC-{idx+1:02d}"
+            ind_copy["weight"] = 15
+
+    if not ind_copy.get("severity"):
+        ind_copy["severity"] = "Medium"
+
+    return ind_copy
+
 def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
     """
-    Executes the 5-Step Technical Workflow:
-    Step 1: Input parsing (already completed in parsed_email)
-    Step 2: Header & Sender Spoofing Check (Rule-Based Engine)
-    Step 3: Link & Attachment Analysis
-    Step 4: Gemini AI Threat & Intent Analysis (NLP Layer)
-    Step 5: Final Weighted Risk Score & Visual Dashboard Verdict
+    Executes the Complete Technical Workflow with Glass-Box Signals and Deterministic Override Lock.
     """
-    # Step 2: Header & Sender Spoofing Check
+    # Step 2: Header & Sender Spoofing Check (Rule-Based Engine)
     header_results = analyze_headers(parsed_email)
     tech_score = float(header_results["score"])
 
-    # Step 3: Link & Attachment Analysis
+    # Step 3: Link & Attachment Analysis (with Quishing & SSRF defense)
     link_results = analyze_links_and_attachments(parsed_email)
     link_score = float(link_results["score"])
 
@@ -50,18 +105,17 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
     ai_score = float(ai_results.get("ai_risk_score", 0.0))
 
     # Step 5: Weighted Calculation
-    # Formula: Technical Score (40%) + Link Score (30%) + Gemini AI Score (30%)
+    # Technical (40%) + Link/Attachment (30%) + AI NLP (30%)
     weighted_score = (tech_score * 0.40) + (link_score * 0.30) + (ai_score * 0.30)
     raw_final_score = round(min(100.0, weighted_score), 1)
 
     # Trust Credit for Authenticated Brand Senders
     is_official_brand = header_results.get("is_official_brand", False)
-    if is_official_brand and not header_results.get("is_spoofed") and not link_results.get("malicious_links_found") and not ai_results.get("prompt_injection_detected"):
-        # Real brand infrastructure with clean links is authentic!
+    if is_official_brand and not header_results.get("is_spoofed") and not link_results.get("malicious_links_found") and not link_results.get("dangerous_attachments_found") and not ai_results.get("prompt_injection_detected"):
         raw_final_score = min(12.0, raw_final_score)
 
-    # Security Guard 2: Indirect Prompt Injection Defense & Rule-Based Override
-    # "Agar link malicious hai ya sender domain spoofed hai, to Rule-Based Engine hamesha AI ke score ko override kar ke High Risk (Red) dikhaye."
+    # Security Guard: Deterministic Rule-Based Override Lock
+    # AI can NEVER downgrade a confirmed high-risk indicator (Spoofing, Malicious Links, Quishing, Dangerous Executable, Blacklisted Domain, or Prompt Injection)
     override_applied = False
     override_reasons = []
 
@@ -77,34 +131,41 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
         override_applied = True
         override_reasons.append("Dangerous executable or macro attachment detected.")
 
+    if link_results.get("quishing_detected"):
+        override_applied = True
+        override_reasons.append("Malicious Quishing QR code identified inside image attachment.")
+
     if ai_results.get("prompt_injection_detected"):
         override_applied = True
         override_reasons.append("Indirect Prompt Injection attempt identified in email body.")
 
     final_risk_score = raw_final_score
     if override_applied:
-        # Enforce minimum High Risk threshold (>= 75%)
-        if final_risk_score < 75.0:
-            final_risk_score = max(78.0, raw_final_score)
+        # Enforce minimum High Risk lock (>= 80%)
+        final_risk_score = max(82.0, raw_final_score)
         final_risk_score = round(min(100.0, final_risk_score), 1)
 
     verdict_label, verdict_color, verdict_badge = calculate_verdict(final_risk_score)
     if is_official_brand and verdict_label == "Safe":
         verdict_badge = "AUTHENTIC / VERIFIED BRAND"
 
-    # Consolidate all threat indicators
-    all_indicators = []
+    # Consolidate all threat indicators with Glass-Box Rule IDs and weights
+    raw_indicators = []
     for ind in header_results.get("indicators", []):
-        all_indicators.append(ind)
+        raw_indicators.append(ind)
     for ind in link_results.get("indicators", []):
-        all_indicators.append(ind)
+        raw_indicators.append(ind)
     
     if ai_results.get("prompt_injection_detected"):
-        all_indicators.append({
+        raw_indicators.append({
+            "rule_id": "RULE-AI-INJECTION-09",
             "type": "Indirect Prompt Injection Attack",
             "description": "Adversarial command injection detected in email content attempting to subvert AI safety rules.",
-            "severity": "Critical"
+            "severity": "Critical",
+            "weight": 40
         })
+
+    all_indicators = [assign_rule_id_and_weight(ind, i) for i, ind in enumerate(raw_indicators)]
 
     # Prepare bullet points depending on verdict (Safe vs Threat)
     if verdict_label == "Safe":
@@ -130,21 +191,22 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
         why_not_click_points = []
         for ind in all_indicators:
             if ind.get("severity") in ["Critical", "High", "Medium"]:
-                why_not_click_points.append(ind.get("description", ""))
+                desc = ind.get("description", "")
+                if desc and desc not in why_not_click_points:
+                    why_not_click_points.append(desc)
         
-        # Add AI key warning points
         for pt in ai_results.get("key_warning_points", []):
-            if pt not in why_not_click_points:
+            if pt and pt not in why_not_click_points:
                 why_not_click_points.append(pt)
 
         if not why_not_click_points:
             why_not_click_points.append("Sender origin or message contents could not be authenticated.")
         findings_points = why_not_click_points
 
-    # Generate Defanged & Sanitized Safe Preview (Security Guard 1)
+    # Generate Defanged & Sanitized Safe Preview (Zero-Body-Storage in database)
     safe_preview = create_safe_preview(parsed_email)
 
-    # Save to SQLite Database (Zero Body Storage - only metadata!)
+    # Save to Database (Zero Body Storage - only metadata!)
     scan_id = None
     if save_to_db:
         scan_id = save_scan_result(
