@@ -1,7 +1,10 @@
 import json
 import unittest
 import base64
-from app import app
+import sqlite3
+from datetime import datetime, timedelta
+from unittest.mock import patch
+from app import app, _format_gmail_api_error
 import database
 from scanner.crypto import encrypt_credential, decrypt_credential
 from scanner.unshortener import is_safe_ip, is_safe_hostname_or_url
@@ -111,6 +114,52 @@ class SystemTestSuite(unittest.TestCase):
         self.assertTrue(demo["success"])
         self.assertGreater(len(demo["emails"]), 0)
         self.assertIn("campaigns", demo)
+
+    def test_08_gmail_api_error_classification(self):
+        status, message = _format_gmail_api_error(
+            "Gmail API has not been used in project 938630455078 before or it is disabled.",
+            403
+        )
+        self.assertEqual(status, "configuration_error")
+        self.assertIn("project=938630455078", message)
+        self.assertNotIn("Reconnect Gmail", message)
+
+        status, message = _format_gmail_api_error("insufficientPermissions", 403)
+        self.assertEqual(status, "reconnect_required")
+        self.assertIn("Reconnect Gmail", message)
+
+    def test_09_dashboard_activity_uses_daily_verdict_counts(self):
+        today = datetime.utcnow().date()
+        scan_rows = [
+            (today, "Safe"),
+            (today, "Safe"),
+            (today - timedelta(days=1), "High Risk / Phishing"),
+            (today - timedelta(days=3), "Suspicious / Warning"),
+            (today - timedelta(days=20), "Safe"),
+        ]
+
+        def create_stats_connection():
+            conn = sqlite3.connect(":memory:")
+            conn.row_factory = sqlite3.Row
+            conn.execute("CREATE TABLE scan_history (user_id INTEGER, scan_date TEXT, verdict TEXT)")
+            conn.execute("CREATE TABLE reported_domains (id INTEGER)")
+            conn.execute("CREATE TABLE threat_indicators (indicator_type TEXT, scan_id INTEGER)")
+            conn.executemany(
+                "INSERT INTO scan_history (scan_date, verdict) VALUES (?, ?)",
+                [(f"{scan_date.isoformat()} 12:00:00", verdict) for scan_date, verdict in scan_rows]
+            )
+            return conn
+
+        with patch("app.get_db_connection", side_effect=create_stats_connection):
+            weekly = self.client.get("/api/stats?range=weekly").get_json()
+            monthly = self.client.get("/api/stats?range=monthly").get_json()
+
+        self.assertEqual(sum(weekly["daily_activity"]["safe"]), 2)
+        self.assertEqual(sum(weekly["daily_activity"]["blocked"]), 1)
+        self.assertEqual(sum(weekly["daily_activity"]["flagged"]), 1)
+        self.assertEqual(len(weekly["daily_activity"]["labels"]), 7)
+        self.assertEqual(sum(monthly["daily_activity"]["safe"]), 3)
+        self.assertEqual(len(monthly["daily_activity"]["labels"]), 30)
 
 if __name__ == "__main__":
     unittest.main()

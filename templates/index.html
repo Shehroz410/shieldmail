@@ -219,8 +219,8 @@
         <!-- VIEW 1: DASHBOARD (Clean Bento Layout) -->
         <section id="view-dashboard" class="view-section fade-up space-y-6">
 
-          <!-- 5-Card KPI Strip with Gradient Squircles -->
-          <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+          <!-- 4-Card KPI Strip with Gradient Squircles -->
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-4 flex items-center justify-between gap-3">
               <div>
                 <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Total Scanned</p>
@@ -252,16 +252,6 @@
             </div>
 
             <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-4 flex items-center justify-between gap-3">
-              <div>
-                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Active Rules</p>
-                <p id="stat-rules" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">5</p>
-              </div>
-              <div class="w-11 h-11 rounded-xl icon-squircle-violet text-white flex items-center justify-center shrink-0">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></svg>
-              </div>
-            </div>
-
-            <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-4 flex items-center justify-between gap-3 col-span-2 md:col-span-1">
               <div>
                 <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Safe Verified</p>
                 <p id="stat-safe" class="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">0</p>
@@ -739,7 +729,7 @@
       <div class="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-darkBg rounded-xl text-[11px] font-medium text-slate-600 dark:text-slate-400">
         <button id="tab-mb-gmail" onclick="switchMailboxTab('gmail')" class="py-1.5 px-2 rounded-lg bg-white dark:bg-darkCard text-blue-600 dark:text-blue-400 font-semibold shadow-sm transition text-center">Gmail</button>
         <button id="tab-mb-ms" onclick="switchMailboxTab('ms')" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">Outlook</button>
-        <button id="tab-mb-imap" onclick="switchMailboxTab('imap')" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">IMAP SSL</button>
+        <button id="tab-mb-imap" onclick="switchMailboxTab('imap')" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">App Password</button>
         <button id="tab-mb-fwd" onclick="switchMailboxTab('fwd')" class="py-1.5 px-2 rounded-lg hover:text-slate-900 dark:hover:text-white transition text-center">Forward</button>
       </div>
 
@@ -778,24 +768,28 @@
         </a>
       </div>
 
-      <!-- 3. Universal IMAP SSL -->
+      <!-- 3. Email + App Password over IMAP SSL -->
       <div id="pane-mb-imap" class="hidden space-y-3">
+        <div class="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 text-xs text-slate-600 dark:text-slate-300">
+          <p class="font-semibold text-amber-700 dark:text-amber-300 mb-1">Connect with Email + App Password</p>
+          <p class="text-[11px]">For Gmail, use a Google App Password (requires 2-Step Verification), not your normal password. Gmail's IMAP server is detected automatically. <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer" class="text-blue-600 dark:text-blue-400 underline">Create a Google App Password</a>.</p>
+        </div>
         <form id="imap-connect-form" class="space-y-3">
           <div>
             <label for="imap-email-input" class="block text-xs font-medium text-slate-500 mb-1">Email Address</label>
-            <input id="imap-email-input" type="email" placeholder="you@company.com" required class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
+            <input id="imap-email-input" type="email" placeholder="you@gmail.com" required class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
           </div>
           <div>
             <label for="imap-host-input" class="block text-xs font-medium text-slate-500 mb-1">IMAP Host (Auto-detected if empty)</label>
-            <input id="imap-host-input" type="text" placeholder="imap.mail.me.com / imappro.zoho.com" class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
+            <input id="imap-host-input" type="text" placeholder="imap.gmail.com (auto-detected)" class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
           </div>
           <div>
             <label for="imap-pass-input" class="block text-xs font-medium text-slate-500 mb-1">App-Specific Password</label>
             <input id="imap-pass-input" type="password" placeholder="16-character App Password" required class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
-            <p class="text-[10px] text-slate-400 mt-1">Requires 2FA App Password for Yahoo, iCloud, Zoho, or Custom IMAP.</p>
+            <p class="text-[10px] text-slate-400 mt-1">Use an app-specific password for Gmail, Yahoo, iCloud, Zoho, or another IMAP provider that supports them.</p>
           </div>
           <button type="submit" id="imap-submit-btn" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center justify-center gap-2">
-            <span>Connect Universal IMAP</span>
+            <span>Connect with App Password</span>
           </button>
         </form>
       </div>
@@ -1362,7 +1356,7 @@
 
     async function loadStats() {
       try {
-        const res = await fetch("/api/stats");
+        const res = await fetch(`/api/stats?range=${encodeURIComponent(state.activeRange)}`);
         const d = await res.json();
         state.stats = d;
 
@@ -1370,8 +1364,6 @@
         document.getElementById('stat-blocked').textContent = d.phishing_count || 0;
         document.getElementById('stat-suspicious').textContent = d.suspicious_count || 0;
         document.getElementById('stat-safe').textContent = d.safe_count || 0;
-        document.getElementById('stat-rules').textContent = state.rules.filter(r => r.enabled).length;
-
         document.getElementById('donut-scanned').textContent = `${d.total_scans || 0}`;
         document.getElementById('donut-safe').textContent = `${d.safe_count || 0}`;
         document.getElementById('donut-stopped').textContent = `${d.phishing_count || 0}`;
@@ -1382,7 +1374,7 @@
         // Update Overview Dual-Line Spline Chart
         if (overviewChart && d.daily_activity) {
           overviewChart.data.labels = d.daily_activity.labels;
-          overviewChart.data.datasets[0].data = d.daily_activity.flagged.map((f, i) => Math.max(0, (d.safe_count > 0 ? 1 : 0)));
+          overviewChart.data.datasets[0].data = d.daily_activity.safe;
           overviewChart.data.datasets[1].data = d.daily_activity.blocked;
           overviewChart.update();
         }
@@ -1422,6 +1414,7 @@
       // Attack Vectors
       const vecEl = document.getElementById('top-vectors-list');
       const topInd = state.stats.top_indicators || [];
+      const maxIndicatorCount = Math.max(1, ...topInd.map(ind => Number(ind.cnt) || 0));
       if (!topInd.length) {
         vecEl.innerHTML = `
           <div class="text-xs text-slate-500 py-3">
@@ -1433,7 +1426,7 @@
         vecEl.innerHTML = topInd.map((ind, idx) => {
           const colors = ['bg-blue-600', 'bg-rose-500', 'bg-amber-500', 'bg-violet-600', 'bg-sky-500'];
           const color = colors[idx % colors.length];
-          const pct = Math.min(100, ind.cnt * 20);
+          const pct = Math.round((Number(ind.cnt) / maxIndicatorCount) * 100);
           return `
             <div class="w-full text-left flex items-center gap-3">
               <div class="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 flex items-center justify-center shrink-0">
@@ -1913,6 +1906,8 @@
       const label = document.getElementById('inbox-account-label');
       const syncBtn = document.getElementById('sync-inbox-btn');
       const discBtn = document.getElementById('disconnect-mailbox-btn');
+      const connectBtn = document.getElementById('connect-mailbox-btn');
+      const sidebarConnectBtn = document.getElementById('sidebar-connect-btn');
       const syncMeta = document.getElementById('inbox-sync-meta');
       const errBox = document.getElementById('inbox-sync-error');
       const errText = document.getElementById('inbox-sync-error-text');
@@ -1920,6 +1915,8 @@
 
       if (syncBtn) syncBtn.disabled = !isConnected;
       if (discBtn) discBtn.classList.toggle('hidden', !isConnected);
+      if (connectBtn) connectBtn.classList.toggle('hidden', isConnected);
+      if (sidebarConnectBtn) sidebarConnectBtn.classList.toggle('hidden', isConnected);
 
       if (dot && label) {
         if (isConnected && state.mailbox) {
@@ -2501,7 +2498,7 @@
           showToast('Failed to connect to IMAP server.');
         } finally {
           btn.disabled = false;
-          btn.textContent = 'Connect Mailbox';
+          btn.textContent = 'Connect with App Password';
         }
       });
 

@@ -2,6 +2,7 @@ import os
 import json
 import time
 import logging
+import re
 import urllib.parse
 from collections import defaultdict
 from flask import Flask, render_template, request, jsonify, send_from_directory, session, redirect
@@ -588,7 +589,7 @@ def google_mailbox_oauth_callback():
 
         # Initial sync on connect
         sync_res = _sync_user_mailbox(user["id"], mailbox_id=mb_id)
-        if sync_res.get("status") in ("reconnect_required", "failed"):
+        if sync_res.get("status") in ("reconnect_required", "configuration_error", "failed"):
             err_q = urllib.parse.quote(sync_res.get("error", "Initial Gmail sync failed."))
             return redirect(f"/?mailbox_connected=gmail&email={urllib.parse.quote(email_addr)}&name={urllib.parse.quote(name)}&sync_warning={err_q}#inbox")
 
@@ -849,6 +850,34 @@ def _refresh_google_access_token(refresh_token: str) -> dict:
         return {"success": False, "reconnect_required": False, "error": f"Failed to reach Google token service: {str(e)}"}
 
 
+def _format_gmail_api_error(error_message: str, status_code: int) -> tuple[str, str]:
+    """Classifies Gmail 403 responses so configuration errors are not mistaken for expired OAuth."""
+    message = str(error_message or "").lower()
+    api_disabled = (
+        "has not been used in project" in message
+        or "it is disabled" in message
+        or "serviceusage.googleapis.com" in message
+        or "gmail api" in message and "disabled" in message
+    )
+    if status_code == 403 and api_disabled:
+        project_match = re.search(r"\bproject(?:=|\s+)([\w-]+)", error_message or "", re.IGNORECASE)
+        console_url = "https://console.cloud.google.com/apis/library/gmail.googleapis.com"
+        if project_match:
+            console_url += "?project=" + urllib.parse.quote(project_match.group(1), safe="")
+        return (
+            "configuration_error",
+            "Gmail API is not enabled for this Google Cloud project. "
+            f"Enable it in Google Cloud Console: {console_url}"
+        )
+    if status_code == 403:
+        return (
+            "reconnect_required",
+            f"Gmail API access denied ({error_message}). "
+            "Reconnect Gmail and ensure Gmail Read permission is granted."
+        )
+    return "failed", error_message or f"Gmail sync failed ({status_code})."
+
+
 def _resolve_user_mailbox_and_creds(user_id: int, mailbox_id: int = None) -> tuple:
     """Resolves the active mailbox owned by user_id and its decrypted credentials dict."""
     if not user_id:
@@ -957,10 +986,10 @@ def _sync_user_mailbox(user_id: int, mailbox_id: int = None, limit: int = 15) ->
 
         if not fetch_res.get("success"):
             sc = fetch_res.get("status_code")
-            status_str = "reconnect_required" if sc in (401, 403) else "failed"
+            status_str = "reconnect_required" if sc in (401,) else "failed"
             err_msg = fetch_res.get("error") or f"Gmail sync failed ({sc})."
             if sc == 403:
-                err_msg = f"Gmail API access denied ({err_msg}). Reconnect Gmail and ensure Gmail Read permission is granted."
+                status_str, err_msg = _format_gmail_api_error(err_msg, sc)
             update_mailbox_sync_status(mb["id"], user_id, status_str, error=err_msg)
             logger.info("[SYNC] user_id=%s provider=gmail status=%s http_status=%s", user_id, status_str, sc)
             return {"success": False, "status": status_str, "error": err_msg}
@@ -1333,20 +1362,22 @@ def get_stats():
     """)
     top_indicators = [dict(row) for row in cursor.fetchall()]
 
-    # 7-day daily threat activity aggregation
+    # Daily scan activity for the selected dashboard range.
     from datetime import datetime, timedelta
     today = datetime.utcnow().date()
+    range_days = 30 if request.args.get("range") == "monthly" else 7
     daily_labels = []
+    daily_safe = []
     daily_blocked = []
     daily_flagged = []
     day_stats = {}
-    for i in range(6, -1, -1):
+    for i in range(range_days - 1, -1, -1):
         d = today - timedelta(days=i)
         d_str = d.strftime("%Y-%m-%d")
-        daily_labels.append(d.strftime("%a"))
-        day_stats[d_str] = {"blocked": 0, "flagged": 0}
+        daily_labels.append(d.strftime("%a") if range_days == 7 else d.strftime("%b %d"))
+        day_stats[d_str] = {"safe": 0, "blocked": 0, "flagged": 0}
 
-    date_filter = (today - timedelta(days=7)).strftime("%Y-%m-%d")
+    date_filter = (today - timedelta(days=range_days - 1)).strftime("%Y-%m-%d")
     date_col = "date(scan_date)" if not is_pg else "CAST(scan_date AS DATE)"
     if user_id:
         q_act = f"SELECT {date_col} as s_date, verdict, COUNT(*) as cnt FROM scan_history WHERE user_id = ? AND {date_col} >= ? GROUP BY {date_col}, verdict"
@@ -1364,14 +1395,17 @@ def get_stats():
         verdict = row["verdict"]
         cnt = row["cnt"]
         if s_date in day_stats:
-            if verdict == phish_val:
+            if verdict == safe_val:
+                day_stats[s_date]["safe"] += cnt
+            elif verdict == phish_val:
                 day_stats[s_date]["blocked"] += cnt
             elif verdict == susp_val:
                 day_stats[s_date]["flagged"] += cnt
 
-    for i in range(6, -1, -1):
+    for i in range(range_days - 1, -1, -1):
         d = today - timedelta(days=i)
         d_str = d.strftime("%Y-%m-%d")
+        daily_safe.append(day_stats[d_str]["safe"])
         daily_blocked.append(day_stats[d_str]["blocked"])
         daily_flagged.append(day_stats[d_str]["flagged"])
 
@@ -1387,6 +1421,7 @@ def get_stats():
         "top_indicators": top_indicators,
         "daily_activity": {
             "labels": daily_labels,
+            "safe": daily_safe,
             "blocked": daily_blocked,
             "flagged": daily_flagged
         },
