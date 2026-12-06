@@ -1,4 +1,5 @@
 import re
+import html
 from bs4 import BeautifulSoup
 
 def defang_url(url: str) -> str:
@@ -97,7 +98,7 @@ def create_safe_preview(parsed_email) -> dict:
             raw_url = u.get("url", "")
             if raw_url:
                 body_text = body_text.replace(raw_url, defang_url(raw_url))
-        safe_body_html = f"<pre class='whitespace-pre-wrap font-sans text-sm text-gray-300'>{body_text}</pre>"
+        safe_body_html = f"<pre class='whitespace-pre-wrap font-sans text-sm text-gray-300'>{html.escape(body_text)}</pre>"
 
     return {
         "defanged_sender": defanged_sender,

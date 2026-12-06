@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import logging
 import urllib.parse
 from collections import defaultdict
 from flask import Flask, render_template, request, jsonify, send_from_directory, session, redirect
@@ -12,7 +13,9 @@ from database import (
     get_db_connection, create_user, get_user_by_email, get_user_by_id,
     verify_password, get_or_create_google_user, update_user_last_login,
     add_user_mailbox, get_user_mailboxes, get_mailbox_with_decrypted_creds,
-    delete_user_mailbox
+    delete_user_mailbox, update_mailbox_credentials, update_mailbox_sync_status,
+    upsert_mailbox_messages, get_mailbox_messages, update_mailbox_message_risk,
+    clear_user_mailbox_messages
 )
 from scanner.parser import parse_direct_input, parse_eml_bytes
 from scanner.engine import run_full_scan
@@ -20,8 +23,11 @@ from scanner.mock_inbox import get_inbox_emails, get_inbox_email_by_id, convert_
 from scanner.live_inbox import (
     connect_and_fetch_inbox, get_live_email_parsed,
     get_live_inbox_items, clear_live_inbox, detect_phishing_campaigns,
-    fetch_gmail_api_messages, fetch_microsoft_graph_messages
+    fetch_gmail_api_messages, fetch_microsoft_graph_messages,
+    fetch_single_gmail_message
 )
+
+logger = logging.getLogger("shieldmail")
 
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -320,11 +326,6 @@ def google_web_callback():
         session["user_name"] = user["name"]
         session["user_avatar"] = avatar_url
         session["role"] = user.get("role", "analyst")
-        session["mailbox_connected"] = True
-        session["mailbox_email"] = email_addr
-        session["mailbox_provider"] = "gmail_oauth"
-        session["mailbox_name"] = name
-        session["mailbox_access_token"] = access_token
         session.permanent = True
         session.modified = True
         return redirect(f"/?auth_success=google&email={urllib.parse.quote(email)}&name={urllib.parse.quote(name)}")
@@ -526,35 +527,70 @@ def google_mailbox_oauth_callback():
         tokens = token_res.json()
         access_token = tokens.get("access_token")
         refresh_token = tokens.get("refresh_token", "")
+        granted_scope = tokens.get("scope", "")
+        expires_in = int(tokens.get("expires_in", 3600) or 3600)
+        expires_at = int(time.time()) + expires_in
+
+        if granted_scope and "gmail.readonly" not in granted_scope:
+            return redirect("/?mailbox_error=gmail_scope_not_granted#inbox")
 
         # Get user email address from userinfo
         u_res = requests.get(f"https://www.googleapis.com/oauth2/v1/userinfo?access_token={access_token}", timeout=5)
         u_info = u_res.json() if u_res.status_code == 200 else {}
-        email_addr = u_info.get("email", "gmail_user@gmail.com")
+        email_addr = u_info.get("email")
+        if not email_addr:
+            return redirect("/?mailbox_error=google_userinfo_failed#inbox")
         name = u_info.get("name") or email_addr.split("@")[0].title()
         google_id = u_info.get("id") or u_info.get("sub") or f"gid_{email_addr}"
         avatar_url = u_info.get("picture", "")
 
         # Auto create or link the user
-        from database import get_or_create_google_user
         user = get_or_create_google_user(email=email_addr, google_id=google_id, name=name, avatar_url=avatar_url)
+
+        # Preserve previous refresh_token if Google omitted it on incremental re-consent
+        if not refresh_token:
+            try:
+                existing_mbs = get_user_mailboxes(user["id"])
+                for em_mb in existing_mbs:
+                    if em_mb.get("provider") == "gmail_oauth" and em_mb.get("email_address") == email_addr.lower().strip():
+                        dec = get_mailbox_with_decrypted_creds(em_mb["id"], user["id"])
+                        if dec and dec.get("credentials"):
+                            prev = json.loads(dec["credentials"])
+                            refresh_token = prev.get("refresh_token", "")
+                        break
+            except Exception:
+                pass
+
+        # Save mailbox credentials encrypted with AES-256-GCM
+        token_payload = json.dumps({
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "expires_at": expires_at,
+            "scope": granted_scope or "https://www.googleapis.com/auth/gmail.readonly"
+        })
+        mb_id = add_user_mailbox(user_id=user["id"], provider="gmail_oauth", email_address=email_addr, plaintext_creds=token_payload)
+
         session["user_id"] = user["id"]
         session["user_email"] = user["email"]
         session["user_name"] = user["name"]
         session["user_avatar"] = avatar_url
         session["role"] = user.get("role", "analyst")
+        session["mailbox_connected"] = True
+        session["mailbox_id"] = mb_id
+        session["mailbox_email"] = email_addr
+        session["mailbox_provider"] = "gmail_oauth"
+        session["mailbox_name"] = name
+        session["mailbox_access_token"] = access_token
+        session["mailbox_refresh_token"] = refresh_token
+        session["mailbox_expires_at"] = expires_at
         session.permanent = True
         session.modified = True
 
-        # Save mailbox credentials encrypted with AES-256-GCM
-        token_payload = json.dumps({"access_token": access_token, "refresh_token": refresh_token})
-        add_user_mailbox(user_id=user["id"], provider="gmail_oauth", email_address=email_addr, plaintext_creds=token_payload)
-
-        # Pre-fetch recent inbox emails into session
-        try:
-            fetch_gmail_api_messages(access_token, limit=15)
-        except Exception:
-            pass
+        # Initial sync on connect
+        sync_res = _sync_user_mailbox(user["id"], mailbox_id=mb_id)
+        if sync_res.get("status") in ("reconnect_required", "failed"):
+            err_q = urllib.parse.quote(sync_res.get("error", "Initial Gmail sync failed."))
+            return redirect(f"/?mailbox_connected=gmail&email={urllib.parse.quote(email_addr)}&name={urllib.parse.quote(name)}&sync_warning={err_q}#inbox")
 
         return redirect(f"/?mailbox_connected=gmail&email={urllib.parse.quote(email_addr)}&name={urllib.parse.quote(name)}#inbox")
     except Exception as e:
@@ -732,7 +768,7 @@ def scan_direct():
     attachments = data.get("attachments", [])
 
     if not sender and not body:
-        return jsonify({"error": "Sender and Email Body are required."}), 400
+        return jsonify({"error": "Please provide either a Sender or Email Content."}), 400
 
     parsed = parse_direct_input(
         sender=sender,
@@ -770,82 +806,284 @@ def scan_eml():
     return jsonify(result)
 
 # ----------------- Live Inbox, Campaigns & Auto-Quarantine -----------------
+
+def _refresh_google_access_token(refresh_token: str) -> dict:
+    """Exchanges a Google OAuth refresh_token for a fresh access_token."""
+    if not refresh_token:
+        return {"success": False, "reconnect_required": True, "error": "No refresh token available. Please reconnect your Gmail mailbox."}
+    client_id = get_google_client_id()
+    client_secret = get_google_client_secret()
+    if not client_id or not client_secret:
+        return {"success": False, "reconnect_required": False, "error": "Google OAuth client credentials are not configured on the server."}
+    try:
+        import requests
+        res = requests.post("https://oauth2.googleapis.com/token", data={
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        }, timeout=8)
+        if res.status_code != 200:
+            err_data = {}
+            try:
+                err_data = res.json()
+            except Exception:
+                pass
+            err_code = err_data.get("error", "")
+            reconnect = err_code in ("invalid_grant", "unauthorized_client") or res.status_code in (400, 401)
+            return {
+                "success": False,
+                "reconnect_required": reconnect,
+                "error": "Gmail authorization expired or was revoked. Please reconnect your Gmail mailbox." if reconnect else f"Token refresh failed ({res.status_code})."
+            }
+        data = res.json()
+        new_access = data.get("access_token")
+        expires_in = int(data.get("expires_in", 3600) or 3600)
+        return {
+            "success": True,
+            "access_token": new_access,
+            "expires_at": int(time.time()) + expires_in,
+            "scope": data.get("scope", "")
+        }
+    except Exception as e:
+        return {"success": False, "reconnect_required": False, "error": f"Failed to reach Google token service: {str(e)}"}
+
+
+def _resolve_user_mailbox_and_creds(user_id: int, mailbox_id: int = None) -> tuple:
+    """Resolves the active mailbox owned by user_id and its decrypted credentials dict."""
+    if not user_id:
+        return None, {}
+    mailboxes = get_user_mailboxes(user_id)
+    mb = None
+    if mailbox_id:
+        mb = next((m for m in mailboxes if m.get("id") == mailbox_id), None)
+    if not mb and mailboxes:
+        mb = mailboxes[0]
+
+    # Ephemeral SQLite container recovery from signed session
+    if not mb and session.get("mailbox_connected") and session.get("mailbox_email"):
+        try:
+            mb_id = add_user_mailbox(
+                user_id=user_id,
+                provider=session.get("mailbox_provider", "gmail_oauth"),
+                email_address=session.get("mailbox_email"),
+                plaintext_creds=json.dumps({
+                    "access_token": session.get("mailbox_access_token", ""),
+                    "refresh_token": session.get("mailbox_refresh_token", ""),
+                    "expires_at": session.get("mailbox_expires_at", 0),
+                })
+            )
+            mailboxes = get_user_mailboxes(user_id)
+            mb = next((m for m in mailboxes if m.get("id") == mb_id), None)
+        except Exception:
+            pass
+
+    if not mb or mb.get("user_id") != user_id:
+        return None, {}
+
+    creds = {}
+    try:
+        mb_dec = get_mailbox_with_decrypted_creds(mb["id"], user_id)
+        if mb_dec and mb_dec.get("credentials"):
+            creds = json.loads(mb_dec["credentials"])
+    except Exception:
+        creds = {}
+
+    if not creds.get("access_token") and session.get("mailbox_access_token"):
+        creds["access_token"] = session.get("mailbox_access_token")
+    if not creds.get("refresh_token") and session.get("mailbox_refresh_token"):
+        creds["refresh_token"] = session.get("mailbox_refresh_token")
+    if not creds.get("expires_at") and session.get("mailbox_expires_at"):
+        creds["expires_at"] = session.get("mailbox_expires_at")
+
+    return mb, creds
+
+
+def _sync_user_mailbox(user_id: int, mailbox_id: int = None, limit: int = 15) -> dict:
+    """Executes an explicit per-user mailbox sync with token refresh and DB persistence."""
+    mb, creds = _resolve_user_mailbox_and_creds(user_id, mailbox_id=mailbox_id)
+    if not mb:
+        return {"success": False, "status": "disconnected", "error": "No mailbox connected."}
+
+    provider = mb.get("provider", "gmail_oauth")
+    if provider == "gmail_oauth":
+        access_token = creds.get("access_token", "")
+        refresh_token = creds.get("refresh_token", "")
+        expires_at = int(creds.get("expires_at") or 0)
+        granted_scope = creds.get("scope", "")
+
+        if granted_scope and "gmail.readonly" not in granted_scope:
+            msg = "Gmail read permission was not granted. Please reconnect and allow Gmail read access."
+            update_mailbox_sync_status(mb["id"], user_id, "reconnect_required", error=msg)
+            logger.info("[SYNC] user_id=%s provider=gmail status=reconnect_required reason=missing_scope", user_id)
+            return {"success": False, "status": "reconnect_required", "error": msg}
+
+        # Proactive token refresh if expired or missing
+        if (not access_token) or (expires_at and expires_at <= int(time.time()) + 60):
+            ref = _refresh_google_access_token(refresh_token)
+            if not ref.get("success"):
+                status_str = "reconnect_required" if ref.get("reconnect_required") else "failed"
+                err_msg = ref.get("error", "Gmail token refresh failed.")
+                update_mailbox_sync_status(mb["id"], user_id, status_str, error=err_msg)
+                logger.info("[SYNC] user_id=%s provider=gmail status=%s reason=refresh_failed", user_id, status_str)
+                return {"success": False, "status": status_str, "error": err_msg}
+            access_token = ref["access_token"]
+            creds["access_token"] = access_token
+            creds["expires_at"] = ref["expires_at"]
+            update_mailbox_credentials(mb["id"], user_id, json.dumps(creds))
+            session["mailbox_access_token"] = access_token
+            session["mailbox_expires_at"] = ref["expires_at"]
+            session.modified = True
+
+        fetch_res = fetch_gmail_api_messages(access_token, limit=limit, user_id=user_id)
+
+        # Reactive retry on 401 Unauthorized
+        if not fetch_res.get("success") and fetch_res.get("status_code") == 401:
+            ref = _refresh_google_access_token(refresh_token)
+            if not ref.get("success"):
+                status_str = "reconnect_required" if ref.get("reconnect_required") else "failed"
+                err_msg = ref.get("error", "Gmail authorization expired. Please reconnect.")
+                update_mailbox_sync_status(mb["id"], user_id, status_str, error=err_msg)
+                logger.info("[SYNC] user_id=%s provider=gmail status=%s reason=401_refresh_failed", user_id, status_str)
+                return {"success": False, "status": status_str, "error": err_msg}
+            access_token = ref["access_token"]
+            creds["access_token"] = access_token
+            creds["expires_at"] = ref["expires_at"]
+            update_mailbox_credentials(mb["id"], user_id, json.dumps(creds))
+            session["mailbox_access_token"] = access_token
+            session["mailbox_expires_at"] = ref["expires_at"]
+            session.modified = True
+            fetch_res = fetch_gmail_api_messages(access_token, limit=limit, user_id=user_id)
+
+        if not fetch_res.get("success"):
+            sc = fetch_res.get("status_code")
+            status_str = "reconnect_required" if sc in (401, 403) else "failed"
+            err_msg = fetch_res.get("error") or f"Gmail sync failed ({sc})."
+            if sc == 403:
+                err_msg = f"Gmail API access denied ({err_msg}). Reconnect Gmail and ensure Gmail Read permission is granted."
+            update_mailbox_sync_status(mb["id"], user_id, status_str, error=err_msg)
+            logger.info("[SYNC] user_id=%s provider=gmail status=%s http_status=%s", user_id, status_str, sc)
+            return {"success": False, "status": status_str, "error": err_msg}
+
+        ids_returned = fetch_res.get("ids_returned", 0)
+        fetched_emails = fetch_res.get("emails", [])
+        saved_count, new_count = upsert_mailbox_messages(user_id, mb["id"], fetched_emails)
+        sync_status = "empty" if ids_returned == 0 else ("completed" if new_count > 0 else "no_new_messages")
+        update_mailbox_sync_status(mb["id"], user_id, sync_status, count=len(fetched_emails))
+        logger.info(
+            "[SYNC] user_id=%s provider=gmail ids_returned=%s processed=%s saved=%s new=%s status=%s",
+            user_id, ids_returned, len(fetched_emails), saved_count, new_count, sync_status
+        )
+        return {
+            "success": True,
+            "status": sync_status,
+            "ids_returned": ids_returned,
+            "fetched_count": len(fetched_emails),
+            "saved_count": saved_count,
+            "new_count": new_count,
+        }
+
+    elif provider == "imap":
+        password = creds.get("password") or ""
+        if not password:
+            # legacy plain string stored in credentials
+            try:
+                mb_dec = get_mailbox_with_decrypted_creds(mb["id"], user_id)
+                password = mb_dec.get("credentials", "")
+            except Exception:
+                pass
+        imap_res = connect_and_fetch_inbox(mb["email_address"], password, mb.get("imap_host"), port=mb.get("imap_port", 993), limit=limit)
+        if not imap_res.get("success"):
+            err_msg = imap_res.get("error", "IMAP sync failed.")
+            update_mailbox_sync_status(mb["id"], user_id, "failed", error=err_msg)
+            return {"success": False, "status": "failed", "error": err_msg}
+        fetched_emails = imap_res.get("emails", [])
+        saved_count, new_count = upsert_mailbox_messages(user_id, mb["id"], fetched_emails)
+        sync_status = "empty" if not fetched_emails else ("completed" if new_count > 0 else "no_new_messages")
+        update_mailbox_sync_status(mb["id"], user_id, sync_status, count=len(fetched_emails))
+        return {
+            "success": True,
+            "status": sync_status,
+            "fetched_count": len(fetched_emails),
+            "saved_count": saved_count,
+            "new_count": new_count,
+        }
+
+    return {"success": False, "status": "failed", "error": f"Unsupported mailbox provider: {provider}"}
+
+
+def _build_inbox_payload(user_id: int, sync_outcome: dict = None) -> dict:
+    mailboxes = get_user_mailboxes(user_id) if user_id else []
+    connected = len(mailboxes) > 0
+    emails = get_mailbox_messages(user_id, limit=50) if connected else []
+    if connected and not emails:
+        # Fallback to per-user memory cache if DB had no rows
+        emails = get_live_inbox_items(user_id=user_id)
+
+    mb = mailboxes[0] if mailboxes else {}
+    campaigns = detect_phishing_campaigns(emails) if emails else []
+    sync_info = {
+        "last_sync_at": mb.get("last_sync_at"),
+        "last_sync_status": (sync_outcome or {}).get("status") or mb.get("last_sync_status"),
+        "last_sync_count": (sync_outcome or {}).get("fetched_count") if sync_outcome and "fetched_count" in sync_outcome else mb.get("last_sync_count"),
+        "last_sync_error": (sync_outcome or {}).get("error") if (sync_outcome and not sync_outcome.get("success")) else mb.get("last_sync_error"),
+        "last_error_at": mb.get("last_error_at"),
+        "new_count": (sync_outcome or {}).get("new_count", 0) if sync_outcome else 0,
+        "scope_note": "Imports up to 15 recent messages from your connected mailbox."
+    }
+
+    return {
+        "success": True if (sync_outcome is None or sync_outcome.get("success")) else False,
+        "emails": emails,
+        "connected": connected,
+        "count": len(emails),
+        "mailboxes": [{"id": m["id"], "email": m["email_address"], "provider": m["provider"]} for m in mailboxes],
+        "campaigns": campaigns,
+        "sync_status": sync_info,
+        "status": sync_info["last_sync_status"] or ("connected" if connected else "disconnected"),
+        "error": sync_info["last_sync_error"]
+    }
+
+
 @app.route("/api/inbox", methods=["GET"])
 def get_inbox():
     user_id = session.get("user_id")
-    user_email = session.get("user_email")
-    session_mb_email = session.get("mailbox_email")
-    session_mb_provider = session.get("mailbox_provider", "gmail_oauth")
-    session_mb_connected = bool(session.get("mailbox_connected") or session_mb_email)
+    if not user_id:
+        return jsonify({
+            "emails": [],
+            "connected": False,
+            "count": 0,
+            "mailboxes": [],
+            "campaigns": [],
+            "status": "disconnected",
+            "sync_status": None
+        })
 
-    effective_email = session_mb_email or (user_email if session_mb_connected else None)
-    mailboxes = get_user_mailboxes(user_id) if user_id else []
+    # Recover mailbox record in ephemeral SQLite if needed
+    _resolve_user_mailbox_and_creds(user_id)
+    sync_outcome = None
+    if request.args.get("force_sync") == "1":
+        sync_outcome = _sync_user_mailbox(user_id)
 
-    # Restore mailbox record in DB if ephemeral container wiped it
-    if not mailboxes and (session_mb_connected or effective_email):
-        try:
-            if not user_id and user_email:
-                from database import get_or_create_google_user
-                u = get_or_create_google_user(email=user_email, google_id=f"gid_{user_email}", name=session.get("user_name", "User"))
-                user_id = u["id"]
-                session["user_id"] = user_id
-            if user_id and effective_email:
-                from database import add_user_mailbox
-                mb_id = add_user_mailbox(
-                    user_id=user_id,
-                    provider=session_mb_provider,
-                    email_address=effective_email,
-                    plaintext_creds=json.dumps({"access_token": session.get("mailbox_access_token", "")})
-                )
-                mailboxes = [{"id": mb_id, "email_address": effective_email, "provider": session_mb_provider}]
-        except Exception:
-            pass
-        if not mailboxes and effective_email:
-            mailboxes = [{"id": 1, "email_address": effective_email, "provider": session_mb_provider}]
+    return jsonify(_build_inbox_payload(user_id, sync_outcome=sync_outcome))
 
-    live_items = get_live_inbox_items()
 
-    # Try fetching via access token if available
-    access_token = session.get("mailbox_access_token")
-    if not live_items and (session_mb_connected or mailboxes):
-        if access_token:
-            try:
-                fetch_res = fetch_gmail_api_messages(access_token, limit=8)
-                if fetch_res.get("success") and fetch_res.get("count", 0) > 0:
-                    live_items = get_live_inbox_items()
-            except Exception:
-                pass
+@app.route("/api/inbox/sync", methods=["POST"])
+def sync_inbox():
+    user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"success": False, "status": "disconnected", "connected": False, "error": "No mailbox connected."}), 400
 
-        # If live items is still empty (e.g. Gmail inbox is brand new or quota pending),
-        # populate the monitored inbox stream with sample threat detection emails so the Live Inbox
-        # is never empty and Google Trust & Safety reviewer can clearly see email security monitoring!
-        if not live_items:
-            live_items = get_inbox_emails()
-            for em in live_items:
-                if "risk" not in em:
-                    subj = em.get("subject", "")
-                    sender = em.get("sender", "")
-                    em["risk"] = 88 if ("Compromised" in subj or ".xyz" in sender) else (62 if ("Invoice" in subj or "Renewal" in subj) else 5)
-                if "badges" not in em:
-                    badges = []
-                    if ".xyz" in em.get("sender", "") or ".ru" in em.get("reply_to", ""):
-                        badges.append("Suspicious Link")
-                    if "Invoice" in em.get("subject", "") or "Renewal" in em.get("subject", ""):
-                        badges.append("Urgent Billing Action")
-                    if "amazon.com" in em.get("sender", ""):
-                        badges.append("Trusted Baseline")
-                    em["badges"] = badges
+    _resolve_user_mailbox_and_creds(user_id)
+    mailboxes = get_user_mailboxes(user_id)
+    if not mailboxes:
+        return jsonify({"success": False, "status": "disconnected", "connected": False, "error": "No mailbox connected."}), 400
 
-    campaigns = detect_phishing_campaigns(live_items) if live_items else []
-    connected = bool(session_mb_connected or len(mailboxes) > 0)
+    sync_outcome = _sync_user_mailbox(user_id)
+    payload = _build_inbox_payload(user_id, sync_outcome=sync_outcome)
+    status_code = 200 if sync_outcome.get("success") else (401 if sync_outcome.get("status") == "reconnect_required" else 502)
+    return jsonify(payload), status_code
 
-    return jsonify({
-        "emails": live_items,
-        "connected": connected,
-        "count": len(live_items),
-        "mailboxes": [{"id": m.get("id", 1), "email": m.get("email_address") or m.get("email", effective_email), "provider": m.get("provider", session_mb_provider)} for m in mailboxes],
-        "campaigns": campaigns
-    })
 
 @app.route("/api/inbox/load-demo", methods=["POST"])
 def load_demo_inbox():
@@ -859,38 +1097,56 @@ def load_demo_inbox():
         "campaigns": campaigns
     })
 
+
 @app.route("/api/inbox/disconnect", methods=["POST"])
 def disconnect_inbox():
-    clear_live_inbox()
-    session.pop("mailbox_connected", None)
-    session.pop("mailbox_email", None)
-    session.pop("mailbox_provider", None)
-    session.pop("mailbox_name", None)
-    session.pop("mailbox_access_token", None)
-    session.modified = True
     user_id = session.get("user_id")
+    clear_live_inbox(user_id=user_id)
+    for k in ("mailbox_connected", "mailbox_id", "mailbox_email", "mailbox_provider", "mailbox_name", "mailbox_access_token", "mailbox_refresh_token", "mailbox_expires_at"):
+        session.pop(k, None)
+    session.modified = True
     if user_id:
         try:
+            clear_user_mailbox_messages(user_id)
             from database import execute_sql
             execute_sql("DELETE FROM user_mailboxes WHERE user_id = ?", (user_id,))
         except Exception:
             pass
-    return jsonify({"success": True, "message": "Mailbox disconnected."})
+    return jsonify({"success": True, "connected": False, "message": "Mailbox disconnected."})
+
 
 @app.route("/api/inbox/scan/<msg_id>", methods=["POST"])
 def scan_inbox_item(msg_id):
-    parsed = get_live_email_parsed(msg_id)
-    if not parsed:
+    user_id = session.get("user_id")
+    parsed = get_live_email_parsed(msg_id, user_id=user_id)
+    if not parsed and msg_id.startswith("gmail_") and user_id:
+        mb, creds = _resolve_user_mailbox_and_creds(user_id)
+        access_token = creds.get("access_token")
+        if access_token:
+            parsed = fetch_single_gmail_message(access_token, msg_id, user_id=user_id)
+        if not parsed and creds.get("refresh_token"):
+            ref = _refresh_google_access_token(creds.get("refresh_token"))
+            if ref.get("success"):
+                creds["access_token"] = ref["access_token"]
+                creds["expires_at"] = ref["expires_at"]
+                if mb:
+                    update_mailbox_credentials(mb["id"], user_id, json.dumps(creds))
+                parsed = fetch_single_gmail_message(ref["access_token"], msg_id, user_id=user_id)
+    if not parsed and msg_id.startswith("msg_"):
         item = get_inbox_email_by_id(msg_id)
         if item:
             parsed = convert_inbox_item_to_parsed(item)
-    
+
     if not parsed:
-        return jsonify({"error": "Inbox message not found or session expired."}), 404
+        return jsonify({"error": "Inbox message not found or Gmail authorization expired. Please sync or reconnect your mailbox."}), 404
 
     parsed.input_type = "mailbox_sync"
-    user_id = session.get("user_id")
     result = run_full_scan(parsed, user_id=user_id, save_to_db=True)
+    if user_id:
+        try:
+            update_mailbox_message_risk(user_id, msg_id, result.get("final_risk_score", 0), result.get("verdict", "Safe"))
+        except Exception:
+            pass
     return jsonify(result)
 
 @app.route("/api/inbox/quarantine-campaign", methods=["POST"])

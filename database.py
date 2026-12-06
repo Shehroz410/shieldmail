@@ -247,6 +247,29 @@ def init_db():
     )
     """)
 
+    # 6. Synced Mailbox Message Metadata (ZERO BODY STORAGE: no body_text or body_html stored)
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS mailbox_messages (
+        id {id_type},
+        user_id INTEGER NOT NULL,
+        mailbox_id INTEGER,
+        external_message_id TEXT NOT NULL,
+        provider TEXT DEFAULT 'gmail_oauth',
+        sender TEXT NOT NULL,
+        reply_to TEXT,
+        subject TEXT NOT NULL,
+        message_date TEXT,
+        risk_score REAL DEFAULT 0,
+        verdict TEXT,
+        badges_json TEXT DEFAULT '[]',
+        links_count INTEGER DEFAULT 0,
+        attachments_json TEXT DEFAULT '[]',
+        synced_at {timestamp_type},
+        UNIQUE(user_id, external_message_id),
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+    """)
+
     # Schema migrations for backward compatibility
     add_col = "ADD COLUMN IF NOT EXISTS" if is_pg else "ADD COLUMN"
     migrations = [
@@ -258,6 +281,10 @@ def init_db():
         ("users", f"ALTER TABLE users {add_col} google_id TEXT"),
         ("users", f"ALTER TABLE users {add_col} auth_provider TEXT DEFAULT 'local'"),
         ("users", f"ALTER TABLE users {add_col} last_login {timestamp_type}"),
+        ("user_mailboxes", f"ALTER TABLE user_mailboxes {add_col} last_sync_status TEXT"),
+        ("user_mailboxes", f"ALTER TABLE user_mailboxes {add_col} last_sync_count INTEGER DEFAULT 0"),
+        ("user_mailboxes", f"ALTER TABLE user_mailboxes {add_col} last_sync_error TEXT"),
+        ("user_mailboxes", f"ALTER TABLE user_mailboxes {add_col} last_error_at {timestamp_type}"),
         ("reported_domains", f"ALTER TABLE reported_domains {add_col} is_global INTEGER DEFAULT 1"),
         ("reported_domains", f"ALTER TABLE reported_domains {add_col} user_id INTEGER"),
         ("scan_history", f"ALTER TABLE scan_history {add_col} user_id INTEGER"),
@@ -397,9 +424,162 @@ def add_user_mailbox(user_id: int, provider: str, email_address: str, plaintext_
 
 def get_user_mailboxes(user_id: int) -> list:
     return execute_sql("""
-        SELECT id, user_id, provider, email_address, imap_host, imap_port, is_active, connected_at, last_sync_at
+        SELECT id, user_id, provider, email_address, imap_host, imap_port, is_active,
+               connected_at, last_sync_at, last_sync_status, last_sync_count, last_sync_error, last_error_at
         FROM user_mailboxes WHERE user_id = ? ORDER BY connected_at DESC
     """, (user_id,), fetchall=True)
+
+def update_mailbox_credentials(mailbox_id: int, user_id: int, plaintext_creds: str) -> bool:
+    encrypted_creds = encrypt_credential(plaintext_creds)
+    execute_sql("""
+        UPDATE user_mailboxes
+        SET encrypted_credentials = ?
+        WHERE id = ? AND user_id = ?
+    """, (encrypted_creds, mailbox_id, user_id))
+    return True
+
+def update_mailbox_sync_status(mailbox_id: int, user_id: int, status: str, count: int = None, error: str = None):
+    """Records latest sync outcome. Failed attempts preserve last_sync_at and last_sync_count."""
+    if not mailbox_id or not user_id:
+        return
+    if status in ("ok", "completed", "empty", "no_new_messages"):
+        execute_sql("""
+            UPDATE user_mailboxes
+            SET last_sync_at = CURRENT_TIMESTAMP,
+                last_sync_status = ?,
+                last_sync_count = ?,
+                last_sync_error = NULL
+            WHERE id = ? AND user_id = ?
+        """, (status, count if count is not None else 0, mailbox_id, user_id))
+    else:
+        execute_sql("""
+            UPDATE user_mailboxes
+            SET last_sync_status = ?,
+                last_sync_error = ?,
+                last_error_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND user_id = ?
+        """, (status, (error or "")[:500], mailbox_id, user_id))
+
+def upsert_mailbox_messages(user_id: int, mailbox_id: int, messages: list) -> tuple[int, int]:
+    """
+    Persists synced message header metadata (Zero Body Storage: no body text/HTML saved).
+    Deduplicates on (user_id, external_message_id).
+    Returns (saved_count, new_count).
+    """
+    if not user_id or not messages:
+        return 0, 0
+    saved_count = 0
+    new_count = 0
+    for m in messages:
+        ext_id = m.get("id")
+        if not ext_id:
+            continue
+        existing = execute_sql(
+            "SELECT id, risk_score FROM mailbox_messages WHERE user_id = ? AND external_message_id = ?",
+            (user_id, ext_id),
+            fetchone=True,
+        )
+        badges_json = json.dumps(m.get("badges", []))
+        att_json = json.dumps(m.get("attachments", []))
+        risk_val = float(m.get("risk", 0) or 0)
+        verdict_val = m.get("verdict") or ("High Risk / Phishing" if risk_val >= 70 else ("Suspicious" if risk_val >= 31 else "Safe"))
+
+        if existing:
+            # Preserve higher/scanned risk score if already deep-scanned
+            keep_risk = max(float(existing.get("risk_score") or 0), risk_val)
+            execute_sql("""
+                UPDATE mailbox_messages
+                SET mailbox_id = ?, sender = ?, reply_to = ?, subject = ?, message_date = ?,
+                    risk_score = ?, badges_json = ?, links_count = ?, attachments_json = ?,
+                    synced_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (
+                mailbox_id,
+                m.get("sender", "Unknown"),
+                m.get("reply_to", ""),
+                m.get("subject", "(No Subject)"),
+                m.get("date", "Recent"),
+                keep_risk,
+                badges_json,
+                int(m.get("links_count", 0) or 0),
+                att_json,
+                existing["id"],
+            ))
+            saved_count += 1
+        else:
+            execute_sql("""
+                INSERT INTO mailbox_messages (
+                    user_id, mailbox_id, external_message_id, provider, sender, reply_to,
+                    subject, message_date, risk_score, verdict, badges_json, links_count, attachments_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                user_id,
+                mailbox_id,
+                ext_id,
+                m.get("provider", "gmail_oauth"),
+                m.get("sender", "Unknown"),
+                m.get("reply_to", ""),
+                m.get("subject", "(No Subject)"),
+                m.get("date", "Recent"),
+                risk_val,
+                verdict_val,
+                badges_json,
+                int(m.get("links_count", 0) or 0),
+                att_json,
+            ))
+            saved_count += 1
+            new_count += 1
+    return saved_count, new_count
+
+def get_mailbox_messages(user_id: int, limit: int = 50) -> list:
+    if not user_id:
+        return []
+    rows = execute_sql("""
+        SELECT external_message_id, provider, sender, reply_to, subject, message_date,
+               risk_score, verdict, badges_json, links_count, attachments_json, synced_at
+        FROM mailbox_messages
+        WHERE user_id = ?
+        ORDER BY synced_at DESC, id DESC
+        LIMIT ?
+    """, (user_id, limit), fetchall=True)
+    result = []
+    for r in rows or []:
+        try:
+            badges = json.loads(r.get("badges_json") or "[]")
+        except Exception:
+            badges = []
+        try:
+            attachments = json.loads(r.get("attachments_json") or "[]")
+        except Exception:
+            attachments = []
+        result.append({
+            "id": r["external_message_id"],
+            "provider": r.get("provider", "gmail_oauth"),
+            "sender": r.get("sender", "Unknown"),
+            "reply_to": r.get("reply_to", ""),
+            "subject": r.get("subject", "(No Subject)"),
+            "date": r.get("message_date", "Recent"),
+            "risk": float(r.get("risk_score") or 0),
+            "verdict": r.get("verdict") or "Safe",
+            "badges": badges,
+            "links_count": int(r.get("links_count") or 0),
+            "attachments": attachments,
+        })
+    return result
+
+def update_mailbox_message_risk(user_id: int, external_message_id: str, risk_score: float, verdict: str):
+    if not user_id or not external_message_id:
+        return
+    execute_sql("""
+        UPDATE mailbox_messages
+        SET risk_score = ?, verdict = ?
+        WHERE user_id = ? AND external_message_id = ?
+    """, (float(risk_score or 0), verdict, user_id, external_message_id))
+
+def clear_user_mailbox_messages(user_id: int):
+    if not user_id:
+        return
+    execute_sql("DELETE FROM mailbox_messages WHERE user_id = ?", (user_id,))
 
 def get_mailbox_with_decrypted_creds(mailbox_id: int, user_id: int = None) -> dict:
     if user_id:

@@ -396,7 +396,7 @@
               <div id="paste-form-wrap" class="space-y-3">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label for="inp-sender" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Sender *</label>
+                    <label for="inp-sender" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Sender <span class="text-[10px] text-slate-400 font-normal">(or Content below)</span></label>
                     <input id="inp-sender" type="text" placeholder="alerts@bank-verify.xyz" class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono placeholder:text-slate-400" />
                   </div>
                   <div>
@@ -411,7 +411,7 @@
                 </div>
 
                 <div>
-                  <label for="inp-body" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Email Content / Links *</label>
+                  <label for="inp-body" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Email Content / Links</label>
                   <textarea id="inp-body" rows="4" placeholder="Paste email body, raw message text, or links..." class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 resize-none font-sans"></textarea>
                 </div>
 
@@ -550,20 +550,30 @@
 
         <!-- VIEW 3: LIVE INBOX -->
         <section id="view-inbox" class="view-section hidden fade-up space-y-5">
-          <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
-            <div class="flex flex-wrap items-center gap-2.5">
-              <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 text-xs font-medium">
-                <span id="inbox-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
-                <span>Mailbox: <span id="inbox-account-label" class="font-mono text-slate-500">Not connected</span></span>
+          <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 text-xs font-medium">
+                  <span id="inbox-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                  <span>Mailbox: <span id="inbox-account-label" class="font-mono text-slate-500">Not connected</span></span>
+                </div>
+                <span id="inbox-sync-meta" class="text-[11px] font-mono text-slate-400"></span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="disconnect-mailbox-btn" type="button" class="hidden px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-800/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 text-xs font-semibold transition">
+                  Disconnect
+                </button>
+                <button id="connect-mailbox-btn" class="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition flex items-center gap-1.5">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Connect Mailbox
+                </button>
+                <button id="sync-inbox-btn" disabled class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold transition flex items-center gap-1.5">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> <span id="sync-inbox-btn-text">Sync Now</span>
+                </button>
               </div>
             </div>
-            <div class="flex items-center gap-2">
-              <button id="connect-mailbox-btn" class="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition flex items-center gap-1.5">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Connect Mailbox
-              </button>
-              <button id="sync-inbox-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center gap-1.5">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> Sync Now
-              </button>
+            <div id="inbox-sync-error" class="hidden px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-2">
+              <span id="inbox-sync-error-text"></span>
+              <a id="inbox-reconnect-link" href="/api/auth/google/mailbox/login" class="hidden px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold transition">Reconnect Gmail</a>
             </div>
           </div>
 
@@ -803,6 +813,28 @@
             <span>Copy</span>
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account & Mailbox Modal -->
+  <div id="account-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 dark:text-white">Account &amp; Mailbox</h3>
+        <button id="close-account-modal" type="button" aria-label="Close account modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 space-y-1 text-xs">
+        <p class="font-semibold text-slate-900 dark:text-white" id="account-modal-name">Signed-in User</p>
+        <p class="font-mono text-slate-500 text-[11px]" id="account-modal-email"></p>
+        <p class="text-[11px] pt-1" id="account-modal-mb-status"></p>
+      </div>
+      <div class="space-y-2">
+        <button id="account-switch-mailbox-btn" type="button" class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold text-slate-700 dark:text-slate-200 transition">Switch / Reconnect Mailbox</button>
+        <button id="account-disconnect-mb-btn" type="button" class="w-full py-2 px-3 rounded-xl border border-rose-200 dark:border-rose-800/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 text-xs font-semibold transition">Disconnect Mailbox</button>
+        <button id="account-signout-btn" type="button" class="w-full py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition">Sign Out</button>
       </div>
     </div>
   </div>
@@ -1452,7 +1484,7 @@
       const headers = document.getElementById('inp-headers').value.trim();
 
       if (!sender && !body) {
-        showToast('Please enter at least Sender or Email Content.');
+        showToast('Please enter at least a Sender or Email Content to scan.');
         return;
       }
 
@@ -1587,7 +1619,13 @@
         `;
 
         if (!indicators.length) {
-          container.innerHTML = topBar + `<div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> No suspicious indicators detected. Email passed all cryptographic and AI checks.</div>`;
+          const spfVal = String(r.spf_status || (r.header_analysis && r.header_analysis.spf && r.header_analysis.spf.status) || 'NOT PROVIDED').toLowerCase();
+          const dkimVal = String(r.dkim_status || (r.header_analysis && r.header_analysis.dkim && r.header_analysis.dkim.status) || 'NOT PROVIDED').toLowerCase();
+          const hasAuthEvidence = (spfVal === 'pass' || spfVal === 'fail' || spfVal === 'softfail') && (dkimVal === 'pass' || dkimVal === 'fail');
+          const msg = hasAuthEvidence
+            ? 'No suspicious indicators detected. Email passed cryptographic and AI checks.'
+            : 'No suspicious indicators detected in the supplied content. Cryptographic authentication (SPF/DKIM) was not provided and remains unverified.';
+          container.innerHTML = topBar + `<div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 shrink-0" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> <span>${escapeHtml(msg)}</span></div>`;
         } else {
           container.innerHTML = topBar + `<div class="space-y-2">` + indicators.map(ind => {
             const sev = ind.severity || 'Medium';
@@ -1689,18 +1727,43 @@
         const spf = r.spf_status || (r.header_analysis && r.header_analysis.spf && r.header_analysis.spf.status) || 'NOT PROVIDED';
         const dkim = r.dkim_status || (r.header_analysis && r.header_analysis.dkim && r.header_analysis.dkim.status) || 'NOT PROVIDED';
         const dmarc = r.dmarc_status || (r.header_analysis && r.header_analysis.dmarc && r.header_analysis.dmarc.status) || 'NOT CONFIGURED';
+        const authColor = (val) => {
+          const v = String(val || '').toLowerCase();
+          if (v === 'pass') return 'text-emerald-500';
+          if (v === 'fail' || v === 'softfail' || v === 'temperror' || v === 'permerror') return 'text-rose-500';
+          return 'text-amber-500';
+        };
         container.innerHTML = `
           <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 font-mono text-xs space-y-2">
-            <div class="flex justify-between"><span>SPF Check:</span><span class="${(spf === 'fail' || spf === 'softfail') ? 'text-rose-500' : 'text-emerald-500'} font-semibold">${escapeHtml(spf)}</span></div>
-            <div class="flex justify-between"><span>DKIM Check:</span><span class="${dkim === 'fail' ? 'text-rose-500' : 'text-emerald-500'} font-semibold">${escapeHtml(dkim)}</span></div>
-            <div class="flex justify-between"><span>DMARC Policy:</span><span class="${dmarc === 'fail' ? 'text-rose-500' : 'text-emerald-500'} font-semibold">${escapeHtml(dmarc)}</span></div>
+            <div class="flex justify-between"><span>SPF Check:</span><span class="${authColor(spf)} font-semibold">${escapeHtml(spf)}</span></div>
+            <div class="flex justify-between"><span>DKIM Check:</span><span class="${authColor(dkim)} font-semibold">${escapeHtml(dkim)}</span></div>
+            <div class="flex justify-between"><span>DMARC Policy:</span><span class="${authColor(dmarc)} font-semibold">${escapeHtml(dmarc)}</span></div>
             <div class="border-t border-slate-200 dark:border-slate-700 pt-2 flex justify-between text-slate-500 text-[11px]"><span>Zero-Body Cryptographic Proof:</span><span>SHA-256 Memory Purged</span></div>
           </div>`;
       } else {
         const aiAnalysis = r.ai_analysis || {};
         const rationale = r.ai_summary || aiAnalysis.summary_verdict || r.findings_heading || r.explanation || 'No psychological threat vectors detected.';
         const warnings = (r.key_warnings && r.key_warnings.length) ? r.key_warnings : (aiAnalysis.key_warning_points || r.findings_points || []);
-        const preview = r.safe_preview || r.clean_preview || '';
+        const rawPreview = r.safe_preview || r.clean_preview || '';
+        const formatSafePreview = (p) => {
+          if (!p) return '';
+          if (typeof p === 'string') return p;
+          if (typeof p === 'object') {
+            const parts = [];
+            if (p.defanged_sender) parts.push(`From: ${p.defanged_sender}`);
+            if (p.defanged_reply_to) parts.push(`Reply-To: ${p.defanged_reply_to}`);
+            if (p.defanged_subject) parts.push(`Subject: ${p.defanged_subject}`);
+            if (p.sanitized_html) {
+              const tmp = document.createElement('div');
+              tmp.innerHTML = String(p.sanitized_html);
+              const txt = (tmp.textContent || tmp.innerText || '').trim();
+              if (txt) parts.push(txt);
+            }
+            return parts.join('\n');
+          }
+          return String(p);
+        };
+        const preview = formatSafePreview(rawPreview);
         const aiScore = Math.round((r.scores && r.scores.ai_intent !== undefined) ? r.scores.ai_intent : (r.ai_score || aiAnalysis.ai_risk_score || 0));
 
         let html = `
@@ -1783,7 +1846,10 @@
       const rows = state.history.filter(h => !q || (h.sender || '').toLowerCase().includes(q) || (h.subject || '').toLowerCase().includes(q));
 
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-500 text-xs">No scan audit records found in database.</td></tr>`;
+        const msg = q
+          ? 'No matching scans found for your search.'
+          : 'No scan audit records found in database.';
+        tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-500 text-xs">${escapeHtml(msg)}</td></tr>`;
         return;
       }
 
@@ -1812,7 +1878,8 @@
         document.getElementById('inp-sender').value = d.sender || '';
         document.getElementById('inp-replyto').value = d.reply_to || '';
         document.getElementById('inp-subject').value = d.subject || '';
-        document.getElementById('inp-body').value = d.clean_preview || '';
+        const cp = d.clean_preview;
+        document.getElementById('inp-body').value = (typeof cp === 'string') ? cp : '';
         switchView('scanner');
         renderResult(d);
       } catch (e) {
@@ -1823,48 +1890,135 @@
     // -------------------------------------------------------------
     // LIVE INBOX VIEW (Live from /api/inbox)
     // -------------------------------------------------------------
-    async function loadInbox(forceSync = false) {
-      // Optimistic instant UI from state/localStorage
+    function applyInboxPayload(data) {
+      state.inbox = data.emails || [];
+      state.syncStatus = data.sync_status || null;
+      const isConnected = Boolean(data.connected || (data.mailboxes && data.mailboxes.length));
+
+      if (isConnected) {
+        const mbEmail = (data.mailboxes && data.mailboxes.length)
+          ? data.mailboxes[0].email
+          : (state.mailbox ? state.mailbox.email : (state.user ? state.user.email : 'Gmail Account'));
+        const mbProvider = (data.mailboxes && data.mailboxes.length)
+          ? data.mailboxes[0].provider
+          : 'gmail_oauth';
+        state.mailbox = { email: mbEmail, connected: true, provider: mbProvider };
+        try { localStorage.setItem('shieldmail_mailbox', JSON.stringify(state.mailbox)); } catch (e) {}
+      } else {
+        state.mailbox = null;
+        try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
+      }
+
       const dot = document.getElementById('inbox-status-dot');
       const label = document.getElementById('inbox-account-label');
-      if (state.mailbox && state.mailbox.email) {
-        if (dot && label) {
+      const syncBtn = document.getElementById('sync-inbox-btn');
+      const discBtn = document.getElementById('disconnect-mailbox-btn');
+      const syncMeta = document.getElementById('inbox-sync-meta');
+      const errBox = document.getElementById('inbox-sync-error');
+      const errText = document.getElementById('inbox-sync-error-text');
+      const recLink = document.getElementById('inbox-reconnect-link');
+
+      if (syncBtn) syncBtn.disabled = !isConnected;
+      if (discBtn) discBtn.classList.toggle('hidden', !isConnected);
+
+      if (dot && label) {
+        if (isConnected && state.mailbox) {
           dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-          label.textContent = `${state.mailbox.email} (monitored)`;
+          label.textContent = `${state.mailbox.email} (${state.inbox.length} emails)`;
           label.className = 'font-mono text-emerald-600 dark:text-emerald-400';
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+          label.textContent = 'Not connected';
+          label.className = 'font-mono text-slate-500';
         }
       }
 
+      if (syncMeta) {
+        if (isConnected && state.syncStatus && state.syncStatus.last_sync_at) {
+          const ts = new Date(state.syncStatus.last_sync_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const fetchedCount = state.syncStatus.last_sync_count ?? state.inbox.length;
+          syncMeta.textContent = `Last synced: ${ts} • ${fetchedCount} fetched`;
+        } else if (isConnected) {
+          syncMeta.textContent = state.syncStatus && state.syncStatus.scope_note ? state.syncStatus.scope_note : '';
+        } else {
+          syncMeta.textContent = '';
+        }
+      }
+
+      const latestErr = (state.syncStatus && state.syncStatus.last_sync_error) || data.error;
+      const latestStatus = (state.syncStatus && state.syncStatus.last_sync_status) || data.status;
+      if (errBox && errText) {
+        if (isConnected && latestErr) {
+          errText.textContent = latestErr;
+          errBox.classList.remove('hidden');
+          if (recLink) recLink.classList.toggle('hidden', latestStatus !== 'reconnect_required');
+        } else {
+          errBox.classList.add('hidden');
+          if (recLink) recLink.classList.add('hidden');
+        }
+      }
+
+      renderInbox();
+    }
+
+    async function loadInbox(forceSync = false) {
+      if (forceSync) {
+        return syncInbox();
+      }
       try {
-        const url = forceSync ? "/api/inbox?force_sync=1" : "/api/inbox";
-        const res = await fetch(url);
+        const res = await fetch("/api/inbox");
         const data = await res.json();
-        state.inbox = data.emails || [];
-        const isConnected = Boolean(data.connected || (data.mailboxes && data.mailboxes.length));
-
-        if (isConnected) {
-          const mbEmail = (data.mailboxes && data.mailboxes.length) ? data.mailboxes[0].email : (state.mailbox ? state.mailbox.email : (state.user ? state.user.email : 'Gmail Account'));
-          state.mailbox = { email: mbEmail, connected: true, provider: 'gmail_oauth' };
-          try { localStorage.setItem('shieldmail_mailbox', JSON.stringify(state.mailbox)); } catch (e) {}
-        } else if (!state.mailbox) {
-          try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
-        }
-
-        if (dot && label) {
-          if (isConnected || state.mailbox) {
-            dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-            const displayEmail = (data.mailboxes && data.mailboxes.length) ? data.mailboxes[0].email : (state.mailbox ? state.mailbox.email : (state.user ? state.user.email : ''));
-            label.textContent = displayEmail ? `${displayEmail} (${state.inbox.length} emails)` : `${state.inbox.length} emails monitored`;
-            label.className = 'font-mono text-emerald-600 dark:text-emerald-400';
-          } else {
-            dot.className = 'w-2 h-2 rounded-full bg-slate-400';
-            label.textContent = 'Not connected';
-            label.className = 'font-mono text-slate-500';
-          }
-        }
-        renderInbox();
+        applyInboxPayload(data);
       } catch (e) {
         if (!state.inbox.length) renderInbox();
+      }
+    }
+
+    async function syncInbox() {
+      const syncBtn = document.getElementById('sync-inbox-btn');
+      const syncBtnText = document.getElementById('sync-inbox-btn-text');
+      if (syncBtn && syncBtn.disabled && !state.mailbox) {
+        showToast("Connect a Gmail or IMAP mailbox first.");
+        return;
+      }
+      if (syncBtn) syncBtn.disabled = true;
+      if (syncBtnText) syncBtnText.textContent = 'Syncing...';
+
+      try {
+        const res = await fetch("/api/inbox/sync", { method: "POST" });
+        const data = await res.json();
+        applyInboxPayload(data);
+
+        if (res.ok && data.success) {
+          if (data.status === 'empty') {
+            showToast("Sync complete: 0 messages in Gmail mailbox.");
+          } else if (data.status === 'no_new_messages') {
+            showToast(`Sync complete: ${data.count} emails up to date (0 new).`);
+          } else {
+            showToast(`Synced ${data.count} emails (${data.sync_status?.new_count || data.count} new).`);
+          }
+        } else {
+          showToast(data.error || "Mailbox sync failed.");
+        }
+      } catch (e) {
+        showToast("Network error while syncing mailbox.");
+      } finally {
+        if (syncBtn) syncBtn.disabled = !Boolean(state.mailbox);
+        if (syncBtnText) syncBtnText.textContent = 'Sync Now';
+      }
+    }
+
+    async function disconnectMailboxOnly() {
+      try {
+        await fetch("/api/inbox/disconnect", { method: "POST" });
+        state.mailbox = null;
+        state.inbox = [];
+        state.syncStatus = null;
+        try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
+        applyInboxPayload({ connected: false, emails: [], mailboxes: [] });
+        showToast("Mailbox disconnected.");
+      } catch (e) {
+        showToast("Failed to disconnect mailbox.");
       }
     }
 
@@ -1884,16 +2038,21 @@
       });
 
       if (!items.length) {
-        const isConn = Boolean(state.mailbox || (state.user && state.user.auth_provider === 'google'));
+        const isConn = Boolean(state.mailbox);
         if (isConn) {
+          const isAll = state.inboxFilter === 'all';
+          const title = isAll ? 'No Messages Imported Yet' : 'No Matching Emails in Filter';
+          const subtitle = isAll
+            ? 'Your mailbox is connected, and 0 messages were returned (imports up to 15 recent messages).'
+            : `No emails matched the "${state.inboxFilter}" filter.`;
           list.innerHTML = `
             <div class="py-12 px-4 text-center text-slate-500 space-y-3">
               <div class="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
               </div>
-              <h4 class="text-sm font-bold text-slate-800 dark:text-slate-200">Mailbox Protected & Monitored</h4>
-              <p class="text-xs text-slate-500 max-w-sm mx-auto">Active protection enabled. No threat emails in this filter.</p>
-              <button onclick="loadInbox(true)" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 mt-2">
+              <h4 class="text-sm font-bold text-slate-800 dark:text-slate-200">${title}</h4>
+              <p class="text-xs text-slate-500 max-w-sm mx-auto">${subtitle}</p>
+              <button onclick="syncInbox()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 mt-2">
                 Sync Live Inbox
               </button>
             </div>
@@ -2244,15 +2403,65 @@
       document.getElementById('run-scan-btn').addEventListener('click', handleScan);
 
 
+      const openAccountModal = () => {
+        if (!state.user) return openMailboxModal();
+        const modal = document.getElementById('account-modal');
+        if (!modal) return;
+        document.getElementById('account-modal-name').textContent = state.user.name || 'Signed-in User';
+        document.getElementById('account-modal-email').textContent = state.user.email || '';
+        const mbSt = document.getElementById('account-modal-mb-status');
+        if (mbSt) {
+          mbSt.textContent = state.mailbox && state.mailbox.email
+            ? `Connected mailbox: ${state.mailbox.email}`
+            : 'No mailbox connected.';
+          mbSt.className = state.mailbox ? 'text-[11px] pt-1 text-emerald-600 dark:text-emerald-400 font-medium' : 'text-[11px] pt-1 text-slate-400';
+        }
+        const discBtn = document.getElementById('account-disconnect-mb-btn');
+        if (discBtn) discBtn.classList.toggle('hidden', !state.mailbox);
+        modal.classList.remove('hidden');
+      };
+      const closeAccountModal = () => {
+        const modal = document.getElementById('account-modal');
+        if (modal) modal.classList.add('hidden');
+      };
+
       document.getElementById('auth-trigger').addEventListener('click', () => {
         if (state.user) {
-          if (confirm(`Connected as ${state.user.name || state.user.email}. Do you want to disconnect / switch mailbox?`)) {
-            handleLogout();
-          }
+          openAccountModal();
         } else {
           openMailboxModal();
         }
       });
+
+      const closeAccBtn = document.getElementById('close-account-modal');
+      if (closeAccBtn) closeAccBtn.addEventListener('click', closeAccountModal);
+      const accModalEl = document.getElementById('account-modal');
+      if (accModalEl) {
+        accModalEl.addEventListener('click', (e) => {
+          if (e.target === accModalEl) closeAccountModal();
+        });
+      }
+      const accSwitchBtn = document.getElementById('account-switch-mailbox-btn');
+      if (accSwitchBtn) {
+        accSwitchBtn.addEventListener('click', () => {
+          closeAccountModal();
+          openMailboxModal();
+        });
+      }
+      const accDiscBtn = document.getElementById('account-disconnect-mb-btn');
+      if (accDiscBtn) {
+        accDiscBtn.addEventListener('click', async () => {
+          closeAccountModal();
+          await disconnectMailboxOnly();
+        });
+      }
+      const accSignoutBtn = document.getElementById('account-signout-btn');
+      if (accSignoutBtn) {
+        accSignoutBtn.addEventListener('click', () => {
+          closeAccountModal();
+          handleLogout();
+        });
+      }
       
 
 // Clean Google-first 1-Click OAuth active
@@ -2352,9 +2561,15 @@
       document.getElementById('history-search').addEventListener('input', renderHistory);
 
       document.getElementById('sync-inbox-btn').addEventListener('click', () => {
-        showToast("Refreshing live inbox stream...");
-        loadInbox();
+        syncInbox();
       });
+
+      const discInboxBtn = document.getElementById('disconnect-mailbox-btn');
+      if (discInboxBtn) {
+        discInboxBtn.addEventListener('click', () => {
+          disconnectMailboxOnly();
+        });
+      }
 
       // Init
       try {
@@ -2369,6 +2584,7 @@
       if (urlParams.get('mailbox_connected') || urlParams.get('auth_success')) {
         const userEmail = urlParams.get('email');
         const userName = urlParams.get('name');
+        const isMbConn = Boolean(urlParams.get('mailbox_connected'));
         if (userEmail) {
           const _decEmail = decodeURIComponent(userEmail);
           const _decName = userName ? decodeURIComponent(userName) : _decEmail.split('@')[0];
@@ -2378,15 +2594,20 @@
             role: 'analyst',
             auth_provider: 'google'
           };
-          state.mailbox = { email: _decEmail, name: _decName, provider: 'gmail_oauth', connected: true };
-          try {
-            localStorage.setItem('shieldmail_user', JSON.stringify(state.user));
-            localStorage.setItem('shieldmail_mailbox', JSON.stringify(state.mailbox));
-          } catch (e) {}
+          try { localStorage.setItem('shieldmail_user', JSON.stringify(state.user)); } catch (e) {}
+          if (isMbConn) {
+            state.mailbox = { email: _decEmail, name: _decName, provider: 'gmail_oauth', connected: true };
+            try { localStorage.setItem('shieldmail_mailbox', JSON.stringify(state.mailbox)); } catch (e) {}
+          }
           updateAuthUI();
         }
-        showToast("Mailbox connected successfully!");
-        window.history.replaceState({}, document.title, window.location.pathname + '#inbox');
+        const syncWarn = urlParams.get('sync_warning');
+        if (syncWarn) {
+          showToast(`Mailbox connected, but sync needs attention: ${decodeURIComponent(syncWarn)}`);
+        } else {
+          showToast(isMbConn ? "Mailbox connected successfully!" : "Signed in successfully!");
+        }
+        window.history.replaceState({}, document.title, window.location.pathname + (isMbConn ? '#inbox' : ''));
       } else if (urlParams.get('mailbox_error') || urlParams.get('auth_error')) {
         const err = urlParams.get('mailbox_error') || urlParams.get('auth_error');
         showToast(`Mailbox connection notice: ${decodeURIComponent(err)}`);

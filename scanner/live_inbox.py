@@ -96,29 +96,59 @@ def detect_phishing_campaigns(emails_list: list) -> list[dict]:
 
     return campaigns
 
-def fetch_gmail_api_messages(access_token: str, limit: int = 8) -> dict:
-    """Fetches recent emails via official Google Gmail REST API with resilient timeouts."""
+def _estimate_lightweight_risk(parsed: ParsedEmail, badges: list[str]) -> int:
+    """Computes a fast header/heuristic risk score for inbox listing without external AI calls."""
+    score = 0
+    if "Unusual Wire Request" in badges:
+        score += 45
+    if "Urgent Billing Action" in badges:
+        score += 25
+    if "Suspicious Link" in badges:
+        score += 35
+    if parsed.reply_to_address and parsed.sender_domain:
+        reply_domain = parsed.reply_to_address.split("@")[-1].lower().strip()
+        if reply_domain and reply_domain != parsed.sender_domain.lower().strip():
+            score += 30
+    if any(att.get("filename", "").lower().endswith((".zip", ".exe", ".scr", ".js", ".html", ".iso")) for att in parsed.attachments):
+        score += 35
+    if "Trusted Baseline" in badges and score < 30:
+        score = min(score, 10)
+    return min(score, 98)
+
+def fetch_gmail_api_messages(access_token: str, limit: int = 15, user_id: int = None) -> dict:
+    """Fetches recent emails via official Google Gmail REST API."""
     if not access_token:
-        return {"success": False, "error": "No access token provided."}
+        return {"success": False, "status_code": 401, "error": "No access token provided."}
 
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
         url = f"https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults={limit}"
-        r = requests.get(url, headers=headers, timeout=4)
+        r = requests.get(url, headers=headers, timeout=5)
         if r.status_code != 200:
-            return {"success": False, "error": f"Gmail API returned {r.status_code}: {r.text}"}
-        
+            err_msg = f"Gmail API returned {r.status_code}"
+            try:
+                err_json = r.json().get("error", {})
+                if isinstance(err_json, dict) and err_json.get("message"):
+                    err_msg = err_json["message"]
+            except Exception:
+                pass
+            return {"success": False, "status_code": r.status_code, "error": err_msg}
+
         msg_list = r.json().get("messages", [])
+        ids_returned = len(msg_list)
         if not msg_list:
-            return {"success": True, "count": 0, "emails": [], "provider": "gmail_oauth"}
+            return {"success": True, "status_code": 200, "ids_returned": 0, "count": 0, "emails": [], "provider": "gmail_oauth"}
 
         fetched = []
-        _LIVE_INBOX_STORE.clear()
+        store_key = user_id if user_id is not None else "_anon"
+        user_store = _LIVE_INBOX_STORE.setdefault(store_key, {})
 
         for m_item in msg_list[:limit]:
             mid = m_item.get("id")
+            if not mid:
+                continue
             try:
-                m_res = requests.get(f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{mid}?format=raw", headers=headers, timeout=4)
+                m_res = requests.get(f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{mid}?format=raw", headers=headers, timeout=5)
                 if m_res.status_code == 200:
                     raw_b64 = m_res.json().get("raw", "")
                     import base64
@@ -127,13 +157,14 @@ def fetch_gmail_api_messages(access_token: str, limit: int = 8) -> dict:
                     parsed.input_type = "gmail_oauth"
 
                     item_id = f"gmail_{mid}"
-                    _LIVE_INBOX_STORE[item_id] = {"parsed": parsed, "raw_bytes": raw_bytes}
+                    user_store[item_id] = {"parsed": parsed, "raw_bytes": raw_bytes}
                     snippet = parsed.body_text[:140].replace("\n", " ").strip() if parsed.body_text else "No preview text."
                     badges = assign_behavioral_badges(parsed)
+                    risk = _estimate_lightweight_risk(parsed, badges)
 
                     fetched.append({
                         "id": item_id,
-                        "sender": f"{parsed.sender_display_name} <{parsed.sender_address}>" if parsed.sender_display_name else parsed.sender_address,
+                        "sender": f"{parsed.sender_display_name} <{parsed.sender_address}>" if parsed.sender_display_name else (parsed.sender_address or "Unknown Sender"),
                         "reply_to": parsed.reply_to_address,
                         "subject": parsed.subject or "(No Subject)",
                         "date": parsed.date or "Recent",
@@ -141,14 +172,43 @@ def fetch_gmail_api_messages(access_token: str, limit: int = 8) -> dict:
                         "attachments": [att["filename"] for att in parsed.attachments],
                         "links_count": len(parsed.urls),
                         "badges": badges,
+                        "risk": risk,
                         "provider": "gmail_oauth"
                     })
             except Exception:
                 continue
 
-        return {"success": True, "count": len(fetched), "emails": fetched, "provider": "gmail_oauth"}
+        return {
+            "success": True,
+            "status_code": 200,
+            "ids_returned": ids_returned,
+            "count": len(fetched),
+            "emails": fetched,
+            "provider": "gmail_oauth"
+        }
     except Exception as e:
-        return {"success": False, "error": f"Failed to fetch from Gmail API: {str(e)}"}
+        return {"success": False, "status_code": 502, "error": f"Failed to contact Gmail API: {str(e)}"}
+
+def fetch_single_gmail_message(access_token: str, item_id: str, user_id: int = None):
+    """Fetches and parses a single Gmail message on demand (ephemeral/cold-start safe)."""
+    if not access_token or not item_id.startswith("gmail_"):
+        return None
+    mid = item_id[len("gmail_"):]
+    headers = {"Authorization": f"Bearer {access_token}"}
+    try:
+        m_res = requests.get(f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{mid}?format=raw", headers=headers, timeout=5)
+        if m_res.status_code != 200:
+            return None
+        raw_b64 = m_res.json().get("raw", "")
+        import base64
+        raw_bytes = base64.urlsafe_b64decode(raw_b64.encode("utf-8"))
+        parsed = parse_eml_bytes(raw_bytes)
+        parsed.input_type = "gmail_oauth"
+        store_key = user_id if user_id is not None else "_anon"
+        _LIVE_INBOX_STORE.setdefault(store_key, {})[item_id] = {"parsed": parsed, "raw_bytes": raw_bytes}
+        return parsed
+    except Exception:
+        return None
 
 def fetch_microsoft_graph_messages(access_token: str, limit: int = 15) -> dict:
     """Fetches recent emails via official Microsoft Graph REST API."""
@@ -288,19 +348,31 @@ def connect_and_fetch_inbox(username: str, password: str, host: str = None, port
     except Exception as e:
         return {"success": False, "error": f"Failed to connect to mailbox server {host}:{port}: {str(e)}"}
 
-def get_live_email_parsed(item_id: str):
+def get_live_email_parsed(item_id: str, user_id: int = None):
+    store_key = user_id if user_id is not None else "_anon"
+    user_store = _LIVE_INBOX_STORE.get(store_key)
+    if isinstance(user_store, dict) and item_id in user_store:
+        return user_store[item_id].get("parsed")
+    # Legacy flat fallback
     entry = _LIVE_INBOX_STORE.get(item_id)
-    if entry:
+    if isinstance(entry, dict) and "parsed" in entry:
         return entry.get("parsed")
     return None
 
-def get_live_inbox_items():
+def get_live_inbox_items(user_id: int = None):
+    store_key = user_id if user_id is not None else "_anon"
+    user_store = _LIVE_INBOX_STORE.get(store_key, {})
+    if not isinstance(user_store, dict):
+        return []
     items = []
-    for item_id, data in _LIVE_INBOX_STORE.items():
+    for item_id, data in user_store.items():
+        if not isinstance(data, dict):
+            continue
         parsed = data.get("parsed")
         if parsed:
             snippet = parsed.body_text[:140].replace("\n", " ").strip() if parsed.body_text else "No preview text."
             badges = assign_behavioral_badges(parsed)
+            risk = _estimate_lightweight_risk(parsed, badges)
             items.append({
                 "id": item_id,
                 "sender": f"{parsed.sender_display_name} <{parsed.sender_address}>" if parsed.sender_display_name else parsed.sender_address,
@@ -310,9 +382,13 @@ def get_live_inbox_items():
                 "snippet": snippet,
                 "attachments": [att["filename"] for att in parsed.attachments],
                 "links_count": len(parsed.urls),
-                "badges": badges
+                "badges": badges,
+                "risk": risk
             })
     return items
 
-def clear_live_inbox():
-    _LIVE_INBOX_STORE.clear()
+def clear_live_inbox(user_id: int = None):
+    if user_id is not None:
+        _LIVE_INBOX_STORE.pop(user_id, None)
+    else:
+        _LIVE_INBOX_STORE.clear()
