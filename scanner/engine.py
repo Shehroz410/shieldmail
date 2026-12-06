@@ -83,11 +83,11 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
     Executes the Complete Technical Workflow with Glass-Box Signals and Deterministic Override Lock.
     """
     # Step 2: Header & Sender Spoofing Check (Rule-Based Engine)
-    header_results = analyze_headers(parsed_email)
+    header_results = analyze_headers(parsed_email, user_id=user_id)
     tech_score = float(header_results["score"])
 
     # Step 3: Link & Attachment Analysis (with Quishing & SSRF defense)
-    link_results = analyze_links_and_attachments(parsed_email)
+    link_results = analyze_links_and_attachments(parsed_email, user_id=user_id)
     link_score = float(link_results["score"])
 
     # Step 4: Gemini AI Threat & Intent Analysis (NLP Layer) with Sender & Brand Context

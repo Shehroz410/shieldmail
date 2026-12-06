@@ -264,6 +264,7 @@ def init_db():
         badges_json TEXT DEFAULT '[]',
         links_count INTEGER DEFAULT 0,
         attachments_json TEXT DEFAULT '[]',
+        deep_scanned INTEGER DEFAULT 0,
         synced_at {timestamp_type},
         UNIQUE(user_id, external_message_id),
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -292,6 +293,7 @@ def init_db():
         ("scan_history", f"ALTER TABLE scan_history {add_col} link_score REAL DEFAULT 0"),
         ("scan_history", f"ALTER TABLE scan_history {add_col} ai_score REAL DEFAULT 0"),
         ("scan_history", f"ALTER TABLE scan_history {add_col} override_applied INTEGER DEFAULT 0"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} deep_scanned INTEGER DEFAULT 0"),
     ]
     for table, query in migrations:
         try:
@@ -475,7 +477,7 @@ def upsert_mailbox_messages(user_id: int, mailbox_id: int, messages: list) -> tu
         if not ext_id:
             continue
         existing = execute_sql(
-            "SELECT id, risk_score FROM mailbox_messages WHERE user_id = ? AND external_message_id = ?",
+            "SELECT id, risk_score, verdict, deep_scanned FROM mailbox_messages WHERE user_id = ? AND external_message_id = ?",
             (user_id, ext_id),
             fetchone=True,
         )
@@ -485,12 +487,13 @@ def upsert_mailbox_messages(user_id: int, mailbox_id: int, messages: list) -> tu
         verdict_val = m.get("verdict") or ("High Risk / Phishing" if risk_val >= 70 else ("Suspicious" if risk_val >= 31 else "Safe"))
 
         if existing:
-            # Preserve higher/scanned risk score if already deep-scanned
-            keep_risk = max(float(existing.get("risk_score") or 0), risk_val)
+            if existing.get("deep_scanned"):
+                risk_val = float(existing.get("risk_score") or 0)
+                verdict_val = existing.get("verdict") or verdict_val
             execute_sql("""
                 UPDATE mailbox_messages
                 SET mailbox_id = ?, sender = ?, reply_to = ?, subject = ?, message_date = ?,
-                    risk_score = ?, badges_json = ?, links_count = ?, attachments_json = ?,
+                    risk_score = ?, verdict = ?, badges_json = ?, links_count = ?, attachments_json = ?,
                     synced_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """, (
@@ -499,7 +502,8 @@ def upsert_mailbox_messages(user_id: int, mailbox_id: int, messages: list) -> tu
                 m.get("reply_to", ""),
                 m.get("subject", "(No Subject)"),
                 m.get("date", "Recent"),
-                keep_risk,
+                risk_val,
+                verdict_val,
                 badges_json,
                 int(m.get("links_count", 0) or 0),
                 att_json,
@@ -536,7 +540,7 @@ def get_mailbox_messages(user_id: int, limit: int = 50) -> list:
         return []
     rows = execute_sql("""
         SELECT external_message_id, provider, sender, reply_to, subject, message_date,
-               risk_score, verdict, badges_json, links_count, attachments_json, synced_at
+               risk_score, verdict, badges_json, links_count, attachments_json, deep_scanned, synced_at
         FROM mailbox_messages
         WHERE user_id = ?
         ORDER BY synced_at DESC, id DESC
@@ -564,15 +568,33 @@ def get_mailbox_messages(user_id: int, limit: int = 50) -> list:
             "badges": badges,
             "links_count": int(r.get("links_count") or 0),
             "attachments": attachments,
+            "deep_scanned": bool(r.get("deep_scanned")),
         })
     return result
+
+def get_unscanned_mailbox_message_ids(user_id: int, external_message_ids: list, limit: int = 3) -> list:
+    if not user_id or not external_message_ids or limit <= 0:
+        return []
+    message_ids = list(dict.fromkeys(message_id for message_id in external_message_ids if message_id))
+    if not message_ids:
+        return []
+    placeholders = ", ".join("?" for _ in message_ids)
+    rows = execute_sql(f"""
+        SELECT external_message_id
+        FROM mailbox_messages
+        WHERE user_id = ? AND deep_scanned = 0
+          AND external_message_id IN ({placeholders})
+        ORDER BY synced_at DESC, id DESC
+        LIMIT ?
+    """, (user_id, *message_ids, limit), fetchall=True)
+    return [row["external_message_id"] for row in rows or []]
 
 def update_mailbox_message_risk(user_id: int, external_message_id: str, risk_score: float, verdict: str):
     if not user_id or not external_message_id:
         return
     execute_sql("""
         UPDATE mailbox_messages
-        SET risk_score = ?, verdict = ?
+        SET risk_score = ?, verdict = ?, deep_scanned = 1
         WHERE user_id = ? AND external_message_id = ?
     """, (float(risk_score or 0), verdict, user_id, external_message_id))
 
@@ -631,44 +653,33 @@ def save_scan_result(sender, subject, risk_score, verdict, input_type, technical
 
 def get_scan_history(limit=50, user_id=None):
     """Fetches scan history with tenant isolation. If user_id is provided, filters by user."""
-    if user_id:
-        return execute_sql("""
-            SELECT h.*, COUNT(t.id) as threat_count
-            FROM scan_history h
-            LEFT JOIN threat_indicators t ON h.id = t.scan_id
-            WHERE h.user_id = ?
-            GROUP BY h.id
-            ORDER BY h.scan_date DESC
-            LIMIT ?
-        """, (user_id, limit), fetchall=True)
-    else:
-        return execute_sql("""
-            SELECT h.*, COUNT(t.id) as threat_count
-            FROM scan_history h
-            LEFT JOIN threat_indicators t ON h.id = t.scan_id
-            GROUP BY h.id
-            ORDER BY h.scan_date DESC
-            LIMIT ?
-        """, (limit,), fetchall=True)
+    if not user_id:
+        return []
+    return execute_sql("""
+        SELECT h.*, COUNT(t.id) as threat_count
+        FROM scan_history h
+        LEFT JOIN threat_indicators t ON h.id = t.scan_id
+        WHERE h.user_id = ?
+        GROUP BY h.id
+        ORDER BY h.scan_date DESC
+        LIMIT ?
+    """, (user_id, limit), fetchall=True)
 
 def clear_scan_history(user_id=None):
     """Purge scan records and threat indicators. Scoped to user_id if provided."""
-    if user_id:
-        execute_sql("""
-            DELETE FROM threat_indicators WHERE scan_id IN (
-                SELECT id FROM scan_history WHERE user_id = ?
-            )
-        """, (user_id,))
-        execute_sql("DELETE FROM scan_history WHERE user_id = ?", (user_id,))
-    else:
-        execute_sql("DELETE FROM threat_indicators")
-        execute_sql("DELETE FROM scan_history")
+    if not user_id:
+        return
+    execute_sql("""
+        DELETE FROM threat_indicators WHERE scan_id IN (
+            SELECT id FROM scan_history WHERE user_id = ?
+        )
+    """, (user_id,))
+    execute_sql("DELETE FROM scan_history WHERE user_id = ?", (user_id,))
 
 def get_scan_details(scan_id, user_id=None):
-    if user_id:
-        scan = execute_sql("SELECT * FROM scan_history WHERE id = ? AND (user_id = ? OR user_id IS NULL)", (scan_id, user_id), fetchone=True)
-    else:
-        scan = execute_sql("SELECT * FROM scan_history WHERE id = ?", (scan_id,), fetchone=True)
+    if not user_id:
+        return None
+    scan = execute_sql("SELECT * FROM scan_history WHERE id = ? AND user_id = ?", (scan_id, user_id), fetchone=True)
     if not scan:
         return None
     
@@ -687,8 +698,7 @@ def get_user_personal_blacklist(user_id: int = None):
     """Returns strictly the user's personal blacklisted domains (starts clean for new users)."""
     if user_id:
         return execute_sql("SELECT * FROM reported_domains WHERE is_global = 0 AND user_id = ? ORDER BY reported_at DESC", (user_id,), fetchall=True)
-    else:
-        return execute_sql("SELECT * FROM reported_domains WHERE is_global = 0 AND (user_id IS NULL OR user_id = 1) ORDER BY reported_at DESC", fetchall=True)
+    return []
 
 def get_reported_domains(user_id=None):
     """Returns combined domains for scanning engine lookup (global feed + user personal)."""
@@ -698,12 +708,16 @@ def get_reported_domains(user_id=None):
             WHERE is_global = 1 OR user_id = ? 
             ORDER BY is_global DESC, reported_at DESC
         """, (user_id,), fetchall=True)
-    else:
-        return execute_sql("SELECT * FROM reported_domains ORDER BY is_global DESC, reported_at DESC", fetchall=True)
+    return execute_sql("SELECT * FROM reported_domains WHERE is_global = 1 ORDER BY reported_at DESC", fetchall=True)
 
 def add_reported_domain(domain, reason, risk_level="High", is_global=False, user_id=None):
     clean_domain = domain.lower().strip()
-    existing = execute_sql("SELECT id FROM reported_domains WHERE domain = ?", (clean_domain,), fetchone=True)
+    if is_global:
+        existing = execute_sql("SELECT id FROM reported_domains WHERE domain = ? AND is_global = 1", (clean_domain,), fetchone=True)
+    elif user_id:
+        existing = execute_sql("SELECT id FROM reported_domains WHERE domain = ? AND is_global = 0 AND user_id = ?", (clean_domain, user_id), fetchone=True)
+    else:
+        return None
     if existing:
         execute_sql("UPDATE reported_domains SET reason = ?, risk_level = ?, is_global = ?, user_id = ? WHERE id = ?",
                     (reason, risk_level, 1 if is_global else 0, user_id, existing["id"]))
@@ -717,5 +731,3 @@ def add_reported_domain(domain, reason, risk_level="High", is_global=False, user
 def delete_reported_domain(domain_id, user_id=None):
     if user_id:
         execute_sql("DELETE FROM reported_domains WHERE id = ? AND user_id = ? AND is_global = 0", (domain_id, user_id))
-    else:
-        execute_sql("DELETE FROM reported_domains WHERE id = ? AND is_global = 0", (domain_id,))

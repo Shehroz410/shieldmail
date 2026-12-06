@@ -983,18 +983,8 @@
       activeSubtab: 'flags',
       activeRange: 'weekly',
       inboxFilter: 'all',
-      user: (() => {
-        try {
-          const c = localStorage.getItem('shieldmail_user');
-          return c ? JSON.parse(c) : null;
-        } catch (e) { return null; }
-      })(),             // Live from /api/auth/me
-      mailbox: (() => {
-        try {
-          const m = localStorage.getItem('shieldmail_mailbox');
-          return m ? JSON.parse(m) : null;
-        } catch (e) { return null; }
-      })(),
+      user: null,             // Live from /api/auth/me
+      mailbox: null,          // Live from /api/inbox
       authConfig: null,       // Live from /api/auth/config
       lastResult: null,       // Live from backend scan
       inbox: [],              // Live from /api/inbox
@@ -1016,6 +1006,8 @@
     let radarChart = null;
     let toastTimer = null;
     let scanTimeout = null;
+    let mailboxAutoSyncTimer = null;
+    let mailboxSyncInProgress = false;
 
     function isDark() {
       return document.documentElement.classList.contains('dark');
@@ -1071,16 +1063,6 @@
     // AUTHENTICATION (Google GIS + Email/Password via SQLite)
     // -------------------------------------------------------------
     async function loadAuth() {
-      // 1. Instant check from localStorage to eliminate UI lag/flicker
-      try {
-        const cached = localStorage.getItem('shieldmail_user');
-        if (cached) {
-          state.user = JSON.parse(cached);
-          updateAuthUI();
-        }
-      } catch (e) {}
-
-      // 2. Fetch fresh session state from server
       try {
         const res = await fetch("/api/auth/me?_t=" + Date.now(), { cache: "no-store" });
         const data = await res.json();
@@ -1088,17 +1070,27 @@
           state.user = data.user;
           try { localStorage.setItem('shieldmail_user', JSON.stringify(data.user)); } catch (e) {}
         } else {
-          // Only clear if localStorage wasn't freshly set from URL params
-          const urlP = new URLSearchParams(window.location.search);
-          if (!urlP.get('auth_success')) {
-            state.user = null;
-            try { localStorage.removeItem('shieldmail_user'); } catch (e) {}
-          }
+          state.user = null;
+          state.mailbox = null;
+          state.inbox = [];
+          try { localStorage.removeItem('shieldmail_user'); } catch (e) {}
+          try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
         }
       } catch (e) {
-        // network glitch, retain state
+        state.user = null;
+        state.mailbox = null;
+        state.inbox = [];
+        try { localStorage.removeItem('shieldmail_user'); } catch (clearError) {}
+        try { localStorage.removeItem('shieldmail_mailbox'); } catch (clearError) {}
       }
       updateAuthUI();
+      if (state.user) {
+        loadInbox();
+        loadHistory();
+        loadStats();
+      } else {
+        stopMailboxAutoSync();
+      }
     }
 
     async function loadAuthConfig() {
@@ -1128,12 +1120,17 @@
         });
         const data = await res.json();
         if (data.success) {
+          stopMailboxAutoSync();
+          state.mailbox = null;
+          state.inbox = [];
+          try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
           state.user = data.user;
           updateAuthUI();
           // auth-modal removed
           showToast(`Welcome back, ${data.user.name}!`);
           loadHistory();
           loadStats();
+          loadInbox();
         } else {
           showToast(`Google Sign-In error: ${data.error}`);
         }
@@ -1164,7 +1161,7 @@
     async function handleLogout() {
       try {
         await fetch("/api/auth/logout", { method: "POST" });
-        try { await fetch("/api/inbox/disconnect", { method: "POST" }); } catch (e) {}
+        stopMailboxAutoSync();
         state.user = null;
         state.mailbox = null;
         state.inbox = [];
@@ -1934,7 +1931,12 @@
         if (isConnected && state.syncStatus && state.syncStatus.last_sync_at) {
           const ts = new Date(state.syncStatus.last_sync_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           const fetchedCount = state.syncStatus.last_sync_count ?? state.inbox.length;
-          syncMeta.textContent = `Last synced: ${ts} • ${fetchedCount} fetched`;
+          const scannedCount = state.syncStatus.auto_scanned_count || 0;
+          const failedCount = state.syncStatus.auto_scan_failed_count || 0;
+          const scanNote = scannedCount || failedCount
+            ? ` • ${scannedCount} deep scanned${failedCount ? ` • ${failedCount} retries pending` : ''}`
+            : '';
+          syncMeta.textContent = `Last synced: ${ts} • ${fetchedCount} fetched${scanNote}`;
         } else if (isConnected) {
           syncMeta.textContent = state.syncStatus && state.syncStatus.scope_note ? state.syncStatus.scope_note : '';
         } else {
@@ -1966,18 +1968,33 @@
         const res = await fetch("/api/inbox");
         const data = await res.json();
         applyInboxPayload(data);
+        if (state.user && data.connected) {
+          if (!mailboxAutoSyncTimer) {
+            mailboxAutoSyncTimer = setInterval(() => syncInbox(true), 5 * 60 * 1000);
+            syncInbox(true);
+          }
+        } else {
+          stopMailboxAutoSync();
+        }
       } catch (e) {
         if (!state.inbox.length) renderInbox();
       }
     }
 
-    async function syncInbox() {
+    function stopMailboxAutoSync() {
+      if (mailboxAutoSyncTimer) clearInterval(mailboxAutoSyncTimer);
+      mailboxAutoSyncTimer = null;
+    }
+
+    async function syncInbox(silent = false) {
+      if (mailboxSyncInProgress) return;
       const syncBtn = document.getElementById('sync-inbox-btn');
       const syncBtnText = document.getElementById('sync-inbox-btn-text');
-      if (syncBtn && syncBtn.disabled && !state.mailbox) {
-        showToast("Connect a Gmail or IMAP mailbox first.");
+      if (!state.user || !state.mailbox) {
+        if (!silent) showToast("Sign in and connect a mailbox first.");
         return;
       }
+      mailboxSyncInProgress = true;
       if (syncBtn) syncBtn.disabled = true;
       if (syncBtnText) syncBtnText.textContent = 'Syncing...';
 
@@ -1986,7 +2003,9 @@
         const data = await res.json();
         applyInboxPayload(data);
 
+        if (!data.connected) stopMailboxAutoSync();
         if (res.ok && data.success) {
+          if (silent) return;
           if (data.status === 'empty') {
             showToast("Sync complete: 0 messages in Gmail mailbox.");
           } else if (data.status === 'no_new_messages') {
@@ -1994,12 +2013,13 @@
           } else {
             showToast(`Synced ${data.count} emails (${data.sync_status?.new_count || data.count} new).`);
           }
-        } else {
+        } else if (!silent) {
           showToast(data.error || "Mailbox sync failed.");
         }
       } catch (e) {
-        showToast("Network error while syncing mailbox.");
+        if (!silent) showToast("Network error while syncing mailbox.");
       } finally {
+        mailboxSyncInProgress = false;
         if (syncBtn) syncBtn.disabled = !Boolean(state.mailbox);
         if (syncBtnText) syncBtnText.textContent = 'Sync Now';
       }
@@ -2008,6 +2028,7 @@
     async function disconnectMailboxOnly() {
       try {
         await fetch("/api/inbox/disconnect", { method: "POST" });
+        stopMailboxAutoSync();
         state.mailbox = null;
         state.inbox = [];
         state.syncStatus = null;
@@ -2083,6 +2104,7 @@
             <div class="min-w-0 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${badgeCls}">${risk}% RISK</span>
+                ${m.deep_scanned ? '<span class="px-2 py-0.5 rounded-md text-[9px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400">Deep scan complete</span>' : ''}
                 <span class="text-[11px] font-mono text-slate-400">${escapeHtml(m.date || 'Recent')}</span>
                 ${(m.badges || []).map(b => {
                   let bClass = 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20';
@@ -2097,7 +2119,7 @@
               <p class="text-xs font-mono text-slate-500 truncate">${escapeHtml(m.sender)}</p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <button onclick="scanInboxItem('${m.id}')" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">Scan</button>
+              <button onclick="scanInboxItem('${m.id}')" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">${m.deep_scanned ? 'Scan again' : 'Scan'}</button>
             </div>
           </div>`;
       }).join('');

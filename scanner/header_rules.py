@@ -217,7 +217,7 @@ def check_lookalike_domain(domain: str) -> dict:
 
     return None
 
-def analyze_headers(parsed_email) -> dict:
+def analyze_headers(parsed_email, user_id=None) -> dict:
     """
     Step 2: Header & Sender Spoofing Check (Rule-Based Engine)
     Returns:
@@ -237,7 +237,7 @@ def analyze_headers(parsed_email) -> dict:
 
     # 1. Check Reported Domains Database (Local & Global Blacklist)
     try:
-        blacklisted = get_reported_domains()
+        blacklisted = get_reported_domains(user_id=user_id)
         for b in blacklisted:
             b_domain = b["domain"].lower()
             if sender_domain and (sender_domain == b_domain or sender_domain.endswith("." + b_domain)):

@@ -137,7 +137,7 @@ def get_registered_domain(domain: str) -> str:
         return ".".join(parts[-2:])
     return clean
 
-def analyze_links_and_attachments(parsed_email) -> dict:
+def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
     """
     Step 3: Link & Attachment Analysis with Quishing (QR Defense) and SSRF-safe unshortening.
     Tags each signal with a deterministic Glass-Box Rule ID and severity.
@@ -149,9 +149,10 @@ def analyze_links_and_attachments(parsed_email) -> dict:
     quishing_detected = False
     inspected_links = []
     inspected_attachments = []
+    reported_ssrf_findings = set()
 
     # Get local & global blacklisted domains
-    reported_db = get_reported_domains()
+    reported_db = get_reported_domains(user_id=user_id)
     blacklisted_set = {b["domain"].lower(): b["reason"] for b in reported_db}
 
     # Gather URLs
@@ -182,13 +183,16 @@ def analyze_links_and_attachments(parsed_email) -> dict:
         if unshorten_res["ssrf_blocked"]:
             link_risk += 100
             malicious_links_found = True
-            indicators.append({
-                "rule_id": "RULE-SSRF-01",
-                "type": "SSRF Attack / Private Metadata Probe",
-                "description": f"Dangerous Link Blocked: URL attempts to probe private internal infrastructure or cloud metadata: {unshorten_res['block_reason']}",
-                "severity": "Critical",
-                "weight": 35
-            })
+            ssrf_reason = unshorten_res["block_reason"]
+            if ssrf_reason not in reported_ssrf_findings:
+                indicators.append({
+                    "rule_id": "RULE-SSRF-01",
+                    "type": "SSRF Attack / Private Metadata Probe",
+                    "description": f"Dangerous Link Blocked: URL attempts to probe private internal infrastructure or cloud metadata: {ssrf_reason}",
+                    "severity": "Critical",
+                    "weight": 35
+                })
+                reported_ssrf_findings.add(ssrf_reason)
             link_reasons.append("SSRF Protection Alert: Internal IP target blocked")
 
         if unshorten_res["was_shortened"] and not unshorten_res["ssrf_blocked"]:

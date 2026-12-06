@@ -53,12 +53,14 @@ def is_safe_hostname_or_url(target_url: str) -> tuple[bool, str]:
         if not hostname:
             return False, "Invalid URL: No hostname"
 
-        # Check raw IP in hostname
+        # A domain name is not an IP address; only apply the IP blocklist to literal IPs.
         try:
+            ipaddress.ip_address(hostname)
+        except ValueError:
+            pass
+        else:
             if not is_safe_ip(hostname):
                 return False, f"SSRF Protection Blocked: Hostname is private/loopback/metadata IP ({hostname})"
-        except ValueError:
-            pass # Not a raw IP, proceed to DNS resolution
 
         # Resolve hostname via DNS
         addr_info = socket.getaddrinfo(hostname, None)
@@ -89,9 +91,27 @@ def unshorten_url(url: str, max_redirects: int = 4) -> dict:
     parsed = urllib.parse.urlparse(url)
     hostname = (parsed.hostname or "").lower()
     
-    # Check if domain is known shortener or looks like one
-    if hostname in KNOWN_SHORTENERS or len(hostname) <= 7:
-        was_shortened = True
+    was_shortened = hostname in KNOWN_SHORTENERS
+
+    if not was_shortened:
+        is_safe, reason = is_safe_hostname_or_url(current_url)
+        if not is_safe:
+            return {
+                "original_url": url,
+                "resolved_url": current_url,
+                "was_shortened": False,
+                "hops": [],
+                "ssrf_blocked": True,
+                "block_reason": reason,
+            }
+        return {
+            "original_url": url,
+            "resolved_url": current_url,
+            "was_shortened": False,
+            "hops": [],
+            "ssrf_blocked": False,
+            "block_reason": None,
+        }
 
     session = requests.Session()
     session.headers.update({

@@ -15,7 +15,8 @@ from database import (
     verify_password, get_or_create_google_user, update_user_last_login,
     add_user_mailbox, get_user_mailboxes, get_mailbox_with_decrypted_creds,
     delete_user_mailbox, update_mailbox_credentials, update_mailbox_sync_status,
-    upsert_mailbox_messages, get_mailbox_messages, update_mailbox_message_risk,
+    upsert_mailbox_messages, get_mailbox_messages, get_unscanned_mailbox_message_ids,
+    update_mailbox_message_risk,
     clear_user_mailbox_messages
 )
 from scanner.parser import parse_direct_input, parse_eml_bytes
@@ -107,6 +108,8 @@ def apply_security_headers(response):
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
     response.headers["X-XSS-Protection"] = "1; mode=block"
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 # ----------------- PWA Manifest & Service Worker -----------------
@@ -667,7 +670,7 @@ def microsoft_mailbox_oauth_callback():
             token_payload = json.dumps({"access_token": access_token, "refresh_token": refresh_token})
             add_user_mailbox(user_id=user_id, provider="microsoft_oauth", email_address=email_addr, plaintext_creds=token_payload)
 
-        fetch_microsoft_graph_messages(access_token, limit=15)
+        fetch_microsoft_graph_messages(access_token, limit=15, user_id=session.get("user_id"))
         return redirect("/?mailbox_connected=microsoft#inbox")
     except Exception as e:
         return redirect(f"/?mailbox_error={urllib.parse.quote(str(e))}#inbox")
@@ -675,6 +678,10 @@ def microsoft_mailbox_oauth_callback():
 # Universal IMAP SSL 993 Mailbox Connect
 @app.route("/api/mailboxes/connect", methods=["POST"])
 def save_and_connect_mailbox():
+    user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"success": False, "error": "Sign in before connecting a mailbox."}), 401
+
     data = request.get_json() or {}
     email_addr = data.get("email", "").strip()
     password = data.get("password", "").strip()
@@ -685,32 +692,24 @@ def save_and_connect_mailbox():
     if not email_addr or not password:
         return jsonify({"success": False, "error": "Email address and App-Specific Password are required."}), 400
 
-    test_res = connect_and_fetch_inbox(email_addr, password, host or None, port=port, limit=10)
+    test_res = connect_and_fetch_inbox(email_addr, password, host or None, port=port, limit=10, user_id=user_id)
     if not test_res.get("success"):
         return jsonify({"success": False, "error": test_res.get("error", "Failed to connect to mailbox.")}), 400
 
-    user_id = session.get("user_id")
-    if user_id:
-        mb_id = add_user_mailbox(
-            user_id=user_id,
-            provider=provider,
-            email_address=email_addr,
-            plaintext_creds=password,
-            imap_host=test_res.get("host", host),
-            imap_port=port
-        )
-        return jsonify({
-            "success": True,
-            "message": f"Mailbox '{email_addr}' connected and credentials stored securely with AES-256-GCM.",
-            "mailbox_id": mb_id,
-            "emails": test_res.get("emails", [])
-        })
-    else:
-        return jsonify({
-            "success": True,
-            "message": f"Mailbox '{email_addr}' connected (session mode).",
-            "emails": test_res.get("emails", [])
-        })
+    mb_id = add_user_mailbox(
+        user_id=user_id,
+        provider=provider,
+        email_address=email_addr,
+        plaintext_creds=password,
+        imap_host=test_res.get("host", host),
+        imap_port=port
+    )
+    return jsonify({
+        "success": True,
+        "message": f"Mailbox '{email_addr}' connected and credentials stored securely with AES-256-GCM.",
+        "mailbox_id": mb_id,
+        "emails": test_res.get("emails", [])
+    })
 
 @app.route("/api/mailboxes", methods=["GET"])
 def list_user_mailboxes():
@@ -928,6 +927,33 @@ def _resolve_user_mailbox_and_creds(user_id: int, mailbox_id: int = None) -> tup
     return mb, creds
 
 
+def _auto_scan_unscanned_messages(user_id: int, fetched_emails: list, limit: int = 3) -> dict:
+    message_ids = [message.get("id") for message in fetched_emails if message.get("id")]
+    pending_ids = get_unscanned_mailbox_message_ids(user_id, message_ids, limit=limit)
+    scanned_count = 0
+    failed_count = 0
+    for msg_id in pending_ids:
+        parsed = get_live_email_parsed(msg_id, user_id=user_id)
+        if not parsed:
+            logger.warning("[AUTO_SCAN] user_id=%s message_id=%s status=body_unavailable", user_id, msg_id)
+            failed_count += 1
+            continue
+        parsed.input_type = "mailbox_sync"
+        try:
+            result = run_full_scan(parsed, user_id=user_id, save_to_db=True)
+            update_mailbox_message_risk(
+                user_id,
+                msg_id,
+                result.get("final_risk_score", 0),
+                result.get("verdict", "Safe"),
+            )
+            scanned_count += 1
+        except Exception:
+            logger.exception("[AUTO_SCAN] user_id=%s message_id=%s status=failed", user_id, msg_id)
+            failed_count += 1
+    return {"auto_scanned_count": scanned_count, "auto_scan_failed_count": failed_count}
+
+
 def _sync_user_mailbox(user_id: int, mailbox_id: int = None, limit: int = 15) -> dict:
     """Executes an explicit per-user mailbox sync with token refresh and DB persistence."""
     mb, creds = _resolve_user_mailbox_and_creds(user_id, mailbox_id=mailbox_id)
@@ -997,6 +1023,7 @@ def _sync_user_mailbox(user_id: int, mailbox_id: int = None, limit: int = 15) ->
         ids_returned = fetch_res.get("ids_returned", 0)
         fetched_emails = fetch_res.get("emails", [])
         saved_count, new_count = upsert_mailbox_messages(user_id, mb["id"], fetched_emails)
+        auto_scan = _auto_scan_unscanned_messages(user_id, fetched_emails)
         sync_status = "empty" if ids_returned == 0 else ("completed" if new_count > 0 else "no_new_messages")
         update_mailbox_sync_status(mb["id"], user_id, sync_status, count=len(fetched_emails))
         logger.info(
@@ -1010,6 +1037,7 @@ def _sync_user_mailbox(user_id: int, mailbox_id: int = None, limit: int = 15) ->
             "fetched_count": len(fetched_emails),
             "saved_count": saved_count,
             "new_count": new_count,
+            **auto_scan,
         }
 
     elif provider == "imap":
@@ -1021,13 +1049,22 @@ def _sync_user_mailbox(user_id: int, mailbox_id: int = None, limit: int = 15) ->
                 password = mb_dec.get("credentials", "")
             except Exception:
                 pass
-        imap_res = connect_and_fetch_inbox(mb["email_address"], password, mb.get("imap_host"), port=mb.get("imap_port", 993), limit=limit)
+        imap_res = connect_and_fetch_inbox(
+            mb["email_address"],
+            password,
+            mb.get("imap_host"),
+            port=mb.get("imap_port", 993),
+            limit=limit,
+            user_id=user_id,
+            mailbox_id=mb["id"],
+        )
         if not imap_res.get("success"):
             err_msg = imap_res.get("error", "IMAP sync failed.")
             update_mailbox_sync_status(mb["id"], user_id, "failed", error=err_msg)
             return {"success": False, "status": "failed", "error": err_msg}
         fetched_emails = imap_res.get("emails", [])
         saved_count, new_count = upsert_mailbox_messages(user_id, mb["id"], fetched_emails)
+        auto_scan = _auto_scan_unscanned_messages(user_id, fetched_emails)
         sync_status = "empty" if not fetched_emails else ("completed" if new_count > 0 else "no_new_messages")
         update_mailbox_sync_status(mb["id"], user_id, sync_status, count=len(fetched_emails))
         return {
@@ -1036,6 +1073,7 @@ def _sync_user_mailbox(user_id: int, mailbox_id: int = None, limit: int = 15) ->
             "fetched_count": len(fetched_emails),
             "saved_count": saved_count,
             "new_count": new_count,
+            **auto_scan,
         }
 
     return {"success": False, "status": "failed", "error": f"Unsupported mailbox provider: {provider}"}
@@ -1058,6 +1096,8 @@ def _build_inbox_payload(user_id: int, sync_outcome: dict = None) -> dict:
         "last_sync_error": (sync_outcome or {}).get("error") if (sync_outcome and not sync_outcome.get("success")) else mb.get("last_sync_error"),
         "last_error_at": mb.get("last_error_at"),
         "new_count": (sync_outcome or {}).get("new_count", 0) if sync_outcome else 0,
+        "auto_scanned_count": (sync_outcome or {}).get("auto_scanned_count", 0) if sync_outcome else 0,
+        "auto_scan_failed_count": (sync_outcome or {}).get("auto_scan_failed_count", 0) if sync_outcome else 0,
         "scope_note": "Imports up to 15 recent messages from your connected mailbox."
     }
 
@@ -1130,23 +1170,23 @@ def load_demo_inbox():
 @app.route("/api/inbox/disconnect", methods=["POST"])
 def disconnect_inbox():
     user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"success": False, "error": "Sign in before disconnecting a mailbox."}), 401
     clear_live_inbox(user_id=user_id)
     for k in ("mailbox_connected", "mailbox_id", "mailbox_email", "mailbox_provider", "mailbox_name", "mailbox_access_token", "mailbox_refresh_token", "mailbox_expires_at"):
         session.pop(k, None)
     session.modified = True
-    if user_id:
-        try:
-            clear_user_mailbox_messages(user_id)
-            from database import execute_sql
-            execute_sql("DELETE FROM user_mailboxes WHERE user_id = ?", (user_id,))
-        except Exception:
-            pass
+    clear_user_mailbox_messages(user_id)
+    from database import execute_sql
+    execute_sql("DELETE FROM user_mailboxes WHERE user_id = ?", (user_id,))
     return jsonify({"success": True, "connected": False, "message": "Mailbox disconnected."})
 
 
 @app.route("/api/inbox/scan/<msg_id>", methods=["POST"])
 def scan_inbox_item(msg_id):
     user_id = session.get("user_id")
+    if not user_id and not msg_id.startswith("msg_"):
+        return jsonify({"error": "Sign in to scan mailbox messages."}), 401
     parsed = get_live_email_parsed(msg_id, user_id=user_id)
     if not parsed and msg_id.startswith("gmail_") and user_id:
         mb, creds = _resolve_user_mailbox_and_creds(user_id)
@@ -1171,11 +1211,7 @@ def scan_inbox_item(msg_id):
 
     parsed.input_type = "mailbox_sync"
     result = run_full_scan(parsed, user_id=user_id, save_to_db=True)
-    if user_id:
-        try:
-            update_mailbox_message_risk(user_id, msg_id, result.get("final_risk_score", 0), result.get("verdict", "Safe"))
-        except Exception:
-            pass
+    update_mailbox_message_risk(user_id, msg_id, result.get("final_risk_score", 0), result.get("verdict", "Safe"))
     return jsonify(result)
 
 @app.route("/api/inbox/quarantine-campaign", methods=["POST"])
@@ -1197,18 +1233,24 @@ def quarantine_campaign():
 def history():
     limit = request.args.get("limit", 50, type=int)
     user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"history": []})
     items = get_scan_history(limit=limit, user_id=user_id)
     return jsonify({"history": items})
 
 @app.route("/api/history/clear", methods=["POST"])
 def clear_history():
     user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"error": "Sign in to clear your scan history."}), 401
     clear_scan_history(user_id=user_id)
     return jsonify({"message": "Scan history and counters reset successfully."})
 
 @app.route("/api/history/<int:scan_id>", methods=["GET"])
 def history_detail(scan_id):
     user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"error": "Sign in to view scan history."}), 401
     details = get_scan_details(scan_id, user_id=user_id)
     if not details:
         return jsonify({"error": "Scan record not found."}), 404
@@ -1230,6 +1272,8 @@ def personal_blacklist():
 def domains_route():
     user_id = session.get("user_id")
     if request.method == "POST":
+        if not user_id:
+            return jsonify({"error": "Sign in to manage your personal blacklist."}), 401
         data = request.get_json() or {}
         domain = data.get("domain", "").strip()
         reason = data.get("reason", "Custom flagged threat").strip()
@@ -1248,6 +1292,8 @@ def domains_route():
 @app.route("/api/domains/<int:domain_id>", methods=["DELETE"])
 def remove_domain_route(domain_id):
     user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"error": "Sign in to manage your personal blacklist."}), 401
     delete_reported_domain(domain_id, user_id=user_id)
     return jsonify({"message": "Domain removed successfully."})
 
@@ -1338,29 +1384,29 @@ def get_stats():
         cursor.execute(q_p, (user_id, safe_val))
         safe_count = parse_cnt(cursor)
     else:
-        cursor.execute("SELECT COUNT(*) FROM scan_history")
-        total_scans = parse_cnt(cursor)
+        total_scans = phishing_count = suspicious_count = safe_count = 0
 
-        cursor.execute("SELECT COUNT(*) FROM scan_history WHERE verdict = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE verdict = %s", (phish_val,))
-        phishing_count = parse_cnt(cursor)
-
-        cursor.execute("SELECT COUNT(*) FROM scan_history WHERE verdict = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE verdict = %s", (susp_val,))
-        suspicious_count = parse_cnt(cursor)
-
-        cursor.execute("SELECT COUNT(*) FROM scan_history WHERE verdict = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE verdict = %s", (safe_val,))
-        safe_count = parse_cnt(cursor)
-
-    cursor.execute("SELECT COUNT(*) FROM reported_domains")
+    if user_id:
+        q_domains = "SELECT COUNT(*) FROM reported_domains WHERE is_global = 1 OR user_id = ?" if not is_pg else "SELECT COUNT(*) FROM reported_domains WHERE is_global = 1 OR user_id = %s"
+        cursor.execute(q_domains, (user_id,))
+    else:
+        cursor.execute("SELECT COUNT(*) FROM reported_domains WHERE is_global = 1")
     blacklisted_domains = parse_cnt(cursor)
 
-    cursor.execute("""
-        SELECT indicator_type, COUNT(*) as cnt
-        FROM threat_indicators
-        GROUP BY indicator_type
-        ORDER BY cnt DESC
-        LIMIT 5
-    """)
-    top_indicators = [dict(row) for row in cursor.fetchall()]
+    if user_id:
+        q_indicators = """
+            SELECT t.indicator_type, COUNT(*) as cnt
+            FROM threat_indicators t
+            JOIN scan_history h ON h.id = t.scan_id
+            WHERE h.user_id = ?
+            GROUP BY t.indicator_type
+            ORDER BY cnt DESC
+            LIMIT 5
+        """
+        cursor.execute(q_indicators.replace("?", "%s") if is_pg else q_indicators, (user_id,))
+        top_indicators = [dict(row) for row in cursor.fetchall()]
+    else:
+        top_indicators = []
 
     # Daily scan activity for the selected dashboard range.
     from datetime import datetime, timedelta
@@ -1384,13 +1430,11 @@ def get_stats():
         if is_pg:
             q_act = q_act.replace("?", "%s")
         cursor.execute(q_act, (user_id, date_filter))
+        activity_rows = cursor.fetchall()
     else:
-        q_act = f"SELECT {date_col} as s_date, verdict, COUNT(*) as cnt FROM scan_history WHERE {date_col} >= ? GROUP BY {date_col}, verdict"
-        if is_pg:
-            q_act = q_act.replace("?", "%s")
-        cursor.execute(q_act, (date_filter,))
+        activity_rows = []
 
-    for row in cursor.fetchall():
+    for row in activity_rows:
         s_date = str(row["s_date"])
         verdict = row["verdict"]
         cnt = row["cnt"]

@@ -210,7 +210,7 @@ def fetch_single_gmail_message(access_token: str, item_id: str, user_id: int = N
     except Exception:
         return None
 
-def fetch_microsoft_graph_messages(access_token: str, limit: int = 15) -> dict:
+def fetch_microsoft_graph_messages(access_token: str, limit: int = 15, user_id: int = None) -> dict:
     """Fetches recent emails via official Microsoft Graph REST API."""
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
@@ -221,7 +221,8 @@ def fetch_microsoft_graph_messages(access_token: str, limit: int = 15) -> dict:
 
         values = r.json().get("value", [])
         fetched = []
-        _LIVE_INBOX_STORE.clear()
+        store_key = user_id if user_id is not None else "_anon"
+        user_store = _LIVE_INBOX_STORE.setdefault(store_key, {})
 
         for v in values:
             mid = v.get("id")
@@ -251,7 +252,7 @@ def fetch_microsoft_graph_messages(access_token: str, limit: int = 15) -> dict:
             )
 
             item_id = f"ms_{mid[:20]}"
-            _LIVE_INBOX_STORE[item_id] = {"parsed": parsed, "raw_bytes": snippet.encode("utf-8")}
+            user_store[item_id] = {"parsed": parsed, "raw_bytes": snippet.encode("utf-8")}
             badges = assign_behavioral_badges(parsed)
 
             fetched.append({
@@ -271,7 +272,15 @@ def fetch_microsoft_graph_messages(access_token: str, limit: int = 15) -> dict:
     except Exception as e:
         return {"success": False, "error": f"Failed to fetch from Microsoft Graph: {str(e)}"}
 
-def connect_and_fetch_inbox(username: str, password: str, host: str = None, port: int = 993, limit: int = 15) -> dict:
+def connect_and_fetch_inbox(
+    username: str,
+    password: str,
+    host: str = None,
+    port: int = 993,
+    limit: int = 15,
+    user_id: int = None,
+    mailbox_id: int = None,
+) -> dict:
     """Connects to real IMAP server (SSL Port 993), fetches recent real emails directly."""
     username = username.strip()
     password = password.strip()
@@ -284,7 +293,7 @@ def connect_and_fetch_inbox(username: str, password: str, host: str = None, port
         mail.login(username, password)
         mail.select("INBOX", readonly=True)
 
-        status, messages = mail.search(None, "ALL")
+        status, messages = mail.uid("search", None, "ALL")
         if status != "OK" or not messages[0]:
             mail.logout()
             return {"success": True, "count": 0, "emails": [], "host": host}
@@ -294,11 +303,12 @@ def connect_and_fetch_inbox(username: str, password: str, host: str = None, port
         target_ids.reverse()
 
         fetched_emails = []
-        _LIVE_INBOX_STORE.clear()
+        store_key = user_id if user_id is not None else "_anon"
+        user_store = _LIVE_INBOX_STORE.setdefault(store_key, {})
 
-        for idx, mid in enumerate(target_ids):
+        for mid in target_ids:
             msg_id_str = mid.decode()
-            res, data = mail.fetch(mid, "(RFC822)")
+            res, data = mail.uid("fetch", mid, "(RFC822)")
             if res != "OK" or not data:
                 continue
 
@@ -306,8 +316,8 @@ def connect_and_fetch_inbox(username: str, password: str, host: str = None, port
             parsed = parse_eml_bytes(raw_bytes)
             parsed.input_type = "imap_sync"
 
-            item_id = f"live_{msg_id_str}_{idx}"
-            _LIVE_INBOX_STORE[item_id] = {
+            item_id = f"imap_{mailbox_id or 'pending'}_{msg_id_str}"
+            user_store[item_id] = {
                 "parsed": parsed,
                 "raw_bytes": raw_bytes
             }
@@ -353,10 +363,6 @@ def get_live_email_parsed(item_id: str, user_id: int = None):
     user_store = _LIVE_INBOX_STORE.get(store_key)
     if isinstance(user_store, dict) and item_id in user_store:
         return user_store[item_id].get("parsed")
-    # Legacy flat fallback
-    entry = _LIVE_INBOX_STORE.get(item_id)
-    if isinstance(entry, dict) and "parsed" in entry:
-        return entry.get("parsed")
     return None
 
 def get_live_inbox_items(user_id: int = None):
@@ -388,7 +394,5 @@ def get_live_inbox_items(user_id: int = None):
     return items
 
 def clear_live_inbox(user_id: int = None):
-    if user_id is not None:
-        _LIVE_INBOX_STORE.pop(user_id, None)
-    else:
-        _LIVE_INBOX_STORE.clear()
+    store_key = user_id if user_id is not None else "_anon"
+    _LIVE_INBOX_STORE.pop(store_key, None)
