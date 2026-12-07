@@ -252,10 +252,13 @@ def get_inbox_email_by_id(msg_id: str):
 
 def convert_inbox_item_to_parsed(item: dict):
     """Convert an inbox item dictionary into a ParsedEmail object."""
-    return parse_direct_input(
+    parsed = parse_direct_input(
         sender=item["sender"],
         subject=item["subject"],
         body=item["body"],
         reply_to=item.get("reply_to", ""),
         attachments_names=item.get("attachments", [])
     )
+    parsed.external_message_id = str(item.get("id") or "")
+    parsed.date = str(item.get("date") or "")
+    return parsed

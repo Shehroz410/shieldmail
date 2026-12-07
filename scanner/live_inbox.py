@@ -4,6 +4,24 @@ from email import policy
 import requests
 import json
 from scanner.parser import parse_eml_bytes, ParsedEmail
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+
+def _iso_date(value):
+    """Email Date header / Graph timestamp -> ISO-8601 UTC (or None)."""
+    if not value:
+        return None
+    text = str(value).strip()
+    try:
+        dt = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text)
+    except ValueError:
+        try:
+            dt = parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 # In-memory storage for active session's fetched live emails
 _LIVE_INBOX_STORE = {}
@@ -157,6 +175,7 @@ def fetch_gmail_api_messages(access_token: str, limit: int = 15, user_id: int = 
                     parsed.input_type = "gmail_oauth"
 
                     item_id = f"gmail_{mid}"
+                    parsed.external_message_id = item_id
                     user_store[item_id] = {"parsed": parsed, "raw_bytes": raw_bytes}
                     snippet = parsed.body_text[:140].replace("\n", " ").strip() if parsed.body_text else "No preview text."
                     badges = assign_behavioral_badges(parsed)
@@ -167,7 +186,9 @@ def fetch_gmail_api_messages(access_token: str, limit: int = 15, user_id: int = 
                         "sender": f"{parsed.sender_display_name} <{parsed.sender_address}>" if parsed.sender_display_name else (parsed.sender_address or "Unknown Sender"),
                         "reply_to": parsed.reply_to_address,
                         "subject": parsed.subject or "(No Subject)",
-                        "date": parsed.date or "Recent",
+                        "date": _iso_date(parsed.date) or "Recent",
+                        "message_date": _iso_date(parsed.date),
+                        "message_id": parsed.message_id or None,
                         "snippet": snippet,
                         "attachments": [att["filename"] for att in parsed.attachments],
                         "links_count": len(parsed.urls),
@@ -204,6 +225,7 @@ def fetch_single_gmail_message(access_token: str, item_id: str, user_id: int = N
         raw_bytes = base64.urlsafe_b64decode(raw_b64.encode("utf-8"))
         parsed = parse_eml_bytes(raw_bytes)
         parsed.input_type = "gmail_oauth"
+        parsed.external_message_id = item_id
         store_key = user_id if user_id is not None else "_anon"
         _LIVE_INBOX_STORE.setdefault(store_key, {})[item_id] = {"parsed": parsed, "raw_bytes": raw_bytes}
         return parsed
@@ -214,7 +236,7 @@ def fetch_microsoft_graph_messages(access_token: str, limit: int = 15, user_id: 
     """Fetches recent emails via official Microsoft Graph REST API."""
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
-        url = f"https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top={limit}&$select=id,subject,bodyPreview,from,replyTo,receivedDateTime,hasAttachments"
+        url = f"https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top={limit}&$select=id,internetMessageId,subject,bodyPreview,from,replyTo,receivedDateTime,hasAttachments"
         r = requests.get(url, headers=headers, timeout=8)
         if r.status_code != 200:
             return {"success": False, "status_code": r.status_code, "error": f"Microsoft Graph API returned {r.status_code}"}
@@ -257,6 +279,8 @@ def fetch_microsoft_graph_messages(access_token: str, limit: int = 15, user_id: 
 
             import hashlib
             item_id = "ms_" + hashlib.sha256(str(mid).encode("utf-8")).hexdigest()[:24]
+            parsed.external_message_id = item_id
+            parsed.message_id = str(v.get("internetMessageId") or "").strip().strip("<>").lower()
             user_store[item_id] = {"parsed": parsed, "raw_bytes": snippet.encode("utf-8")}
             badges = assign_behavioral_badges(parsed)
             risk = _estimate_lightweight_risk(parsed, badges)
@@ -266,7 +290,9 @@ def fetch_microsoft_graph_messages(access_token: str, limit: int = 15, user_id: 
                 "sender": f"{sender_name} <{sender_email}>" if sender_name else sender_email,
                 "reply_to": reply_to_email,
                 "subject": subject,
-                "date": date_str or "Recent",
+                "date": _iso_date(date_str) or "Recent",
+                "message_date": _iso_date(date_str),
+                "message_id": parsed.message_id or None,
                 "snippet": snippet[:140],
                 "attachments": ["Attachment"] if v.get("hasAttachments") else [],
                 "links_count": len(parsed.urls),
@@ -333,6 +359,7 @@ def connect_and_fetch_inbox(
             parsed.input_type = "imap_sync"
 
             item_id = f"imap_{mailbox_id or 'pending'}_{msg_id_str}"
+            parsed.external_message_id = item_id
             user_store[item_id] = {
                 "parsed": parsed,
                 "raw_bytes": raw_bytes
@@ -346,7 +373,9 @@ def connect_and_fetch_inbox(
                 "sender": f"{parsed.sender_display_name} <{parsed.sender_address}>" if parsed.sender_display_name else parsed.sender_address,
                 "reply_to": parsed.reply_to_address,
                 "subject": parsed.subject or "(No Subject)",
-                "date": parsed.date or "Recent",
+                "date": _iso_date(parsed.date) or "Recent",
+                "message_date": _iso_date(parsed.date),
+                "message_id": parsed.message_id or None,
                 "snippet": snippet,
                 "attachments": [att["filename"] for att in parsed.attachments],
                 "links_count": len(parsed.urls),
@@ -400,7 +429,9 @@ def get_live_inbox_items(user_id: int = None):
                 "sender": f"{parsed.sender_display_name} <{parsed.sender_address}>" if parsed.sender_display_name else parsed.sender_address,
                 "reply_to": parsed.reply_to_address,
                 "subject": parsed.subject or "(No Subject)",
-                "date": parsed.date or "Recent",
+                "date": _iso_date(parsed.date) or "Recent",
+                "message_date": _iso_date(parsed.date),
+                "message_id": parsed.message_id or None,
                 "snippet": snippet,
                 "attachments": [att["filename"] for att in parsed.attachments],
                 "links_count": len(parsed.urls),

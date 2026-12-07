@@ -3,7 +3,7 @@ from scanner.link_checker import analyze_links_and_attachments
 from scanner.ai_analyzer import analyze_with_gemini
 from scanner.content_rules import analyze_content
 from scanner.sanitization import create_safe_preview
-from database import save_scan_result
+from database import save_scan_result, mailbox_scan_uid, normalize_timestamp
 import uuid as _uuid
 from datetime import datetime as _datetime, timezone as _timezone
 
@@ -325,7 +325,12 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
     # numeric DB ids collide between instances, scan_uid does not. The
     # browser keeps a metadata-only copy keyed by this uid and de-duplicates
     # against the server row when the database is durable.
-    scan_uid = str(_uuid.uuid4())
+    external_message_id = str(getattr(parsed_email, "external_message_id", "") or "").strip()
+    if parsed_email.input_type == "mailbox_sync" and external_message_id:
+        # Same email re-synced/re-scanned on any instance = same scan.
+        scan_uid = mailbox_scan_uid(user_id, external_message_id)
+    else:
+        scan_uid = str(_uuid.uuid4())
     scan_date = _datetime.now(_timezone.utc).isoformat().replace("+00:00", "Z")
 
     # Save to Database (Zero Body Storage - only metadata!)
@@ -346,7 +351,11 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
             ai_summary=ai_results.get("summary_verdict"),
             ai_analysis=ai_results,
             action=action,
-            scan_uid=scan_uid
+            scan_uid=scan_uid,
+            external_message_id=external_message_id or None,
+            message_id=getattr(parsed_email, "message_id", "") or None,
+            message_date=getattr(parsed_email, "date", "") or None,
+            scan_date=scan_date
         )
 
     _sender_display = (
@@ -357,6 +366,9 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
         "scan_id": scan_id,
         "scan_uid": scan_uid,
         "scan_date": scan_date,
+        "external_message_id": external_message_id or None,
+        "message_id": getattr(parsed_email, "message_id", "") or None,
+        "message_date": normalize_timestamp(getattr(parsed_email, "date", "")),
         "input_type": parsed_email.input_type,
         "threat_count": len(all_indicators),
         "sender": _sender_display,

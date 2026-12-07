@@ -5,6 +5,8 @@ Run: python -m unittest test_regressions -v
 """
 import glob
 import json
+import os
+import sys
 import shutil
 import subprocess
 from pathlib import Path
@@ -1009,8 +1011,14 @@ console.log('manual-scan-store ok');
         self.assertIn("store.loadCachedRecords(localStorage, state.user)", index)
         self.assertIn("store.cacheRecords(localStorage, state.user, state.history)", index)
         # Log rows (and dashboard rows) open the explanation view.
+        # IDs travel in data attributes: JSON.stringify inside a
+        # double-quoted onclick broke the attribute and clicks threw
+        # "Unexpected end of input" live (round 6).
         self.assertGreaterEqual(
-            index.count('onclick="inspectHistoryItem(${JSON.stringify(String('), 3)
+            index.count('data-history-id="${escapeHtml(String('), 3)
+        self.assertGreaterEqual(
+            index.count('inspectHistoryItem(this.dataset.historyId)'), 3)
+        self.assertNotIn('inspectHistoryItem(${JSON.stringify', index)
         self.assertIn("renderStoredHistoryItem(local)", index)
         # Sync + navigation refresh history and stats together.
         self.assertGreaterEqual(index.count("refreshHistoryAndStats()"), 6)
@@ -1031,6 +1039,382 @@ console.log('manual-scan-store ok');
         self.assertEqual(after, before)
         self.assertEqual(guest.get("/api/history").get_json()["history"], [])
         self.assertEqual(guest.get("/api/stats").get_json()["total_scans"], 0)
+
+class Round6RegressionTests(unittest.TestCase):
+    """Explanation clicks, inbox deep-scan de-duplication, timestamps."""
+
+    @classmethod
+    def setUpClass(cls):
+        database.init_db()
+
+    def make_user(self):
+        return database.create_user(
+            email=f"r6-{uuid.uuid4().hex}@example.test", auth_provider="test")
+
+    def drop_user(self, user_id):
+        database.clear_scan_history(user_id=user_id)
+        database.execute_sql(
+            "DELETE FROM mailbox_messages WHERE user_id = ?", (user_id,))
+        database.execute_sql(
+            "DELETE FROM user_mailboxes WHERE user_id = ?", (user_id,))
+        database.execute_sql("DELETE FROM users WHERE id = ?", (user_id,))
+
+    def test_mailbox_resync_never_duplicates_log_rows(self):
+        user = self.make_user()
+        try:
+            mb_id = database.add_user_mailbox(
+                user["id"], "gmail_oauth", "r6@example.test",
+                '{"access_token": "x"}')
+            alerts = [
+                {"id": "gmail_alert_a",
+                 "sender": "Google <no-reply@accounts.google.com>",
+                 "subject": "Security alert", "risk": 1, "verdict": "Safe",
+                 "date": "Mon, 07 Dec 2026 16:40:00 +0000",
+                 "message_id": "<alert-a@google.com>"},
+                {"id": "gmail_alert_b",
+                 "sender": "Google <no-reply@accounts.google.com>",
+                 "subject": "Security alert", "risk": 1, "verdict": "Safe",
+                 "date": "Mon, 07 Dec 2026 16:45:00 +0000",
+                 "message_id": "<alert-b@google.com>"},
+                {"id": "gmail_nayapay_1",
+                 "sender": "NayaPay <service@nayapay.com>",
+                 "subject": "Transaction Notification", "risk": 0,
+                 "verdict": "Safe",
+                 "date": "Mon, 07 Dec 2026 16:50:00 +0000",
+                 "message_id": "<naya-1@nayapay.com>"},
+            ]
+            # Three sync/deep-scan rounds over the same mailbox, as on
+            # reload with an ephemeral instance re-scanning everything.
+            for round_no in range(3):
+                database.upsert_mailbox_messages(user["id"], mb_id, alerts)
+                for alert in alerts:
+                    parsed = nayapay_parsed()
+                    parsed.sender_display_name = alert["sender"].split(" <")[0]
+                    parsed.sender_address = alert["sender"].split("<")[1][:-1]
+                    parsed.subject = alert["subject"]
+                    parsed.input_type = "mailbox_sync"
+                    parsed.external_message_id = alert["id"]
+                    parsed.message_id = alert["message_id"].strip("<>")
+                    parsed.date = alert["date"]
+                    result = scan(parsed, user_id=user["id"], save=True)
+                    self.assertEqual(
+                        result["scan_uid"],
+                        database.mailbox_scan_uid(user["id"], alert["id"]))
+                    database.update_mailbox_message_risk(
+                        user["id"], alert["id"],
+                        result["final_risk_score"], result["verdict"])
+            history = database.get_unified_scan_history(user["id"], limit=None)
+            self.assertEqual(len(history), 3, history)
+            self.assertEqual(
+                [h["subject"] for h in history].count("Security alert"), 2)
+            self.assertEqual(
+                [h["subject"] for h in history].count(
+                    "Transaction Notification"), 1)
+            self.assertEqual(
+                database.get_unified_scan_counts(user["id"])["total"], 3)
+            # Every emitted timestamp is unambiguous ISO-8601 UTC.
+            for row in history:
+                self.assertTrue(row["scan_date"].endswith("Z"), row)
+                self.assertTrue(row["message_date"].endswith("Z"), row)
+                self.assertTrue(row["external_message_id"], row)
+        finally:
+            self.drop_user(user["id"])
+
+    def test_legacy_duplicate_batches_collapse_distinct_alerts_survive(self):
+        user = self.make_user()
+        try:
+            # Pre-identity rows appended once per sync as a batch:
+            # two same-subject alerts, then both again 30 min later,
+            # plus a duplicated NayaPay row.
+            batches = [
+                ("2026-12-07 16:40:00", "2026-12-07 16:40:20",
+                 "2026-12-07 16:41:00"),
+                ("2026-12-07 17:10:00", "2026-12-07 17:10:20",
+                 "2026-12-07 17:11:00"),
+            ]
+            for alert_a, alert_b, naya in batches:
+                for sender, subject, when in (
+                        ("Google <no-reply@accounts.google.com>",
+                         "Security alert", alert_a),
+                        ("Google <no-reply@accounts.google.com>",
+                         "Security alert", alert_b),
+                        ("NayaPay <service@nayapay.com>",
+                         "Transaction Notification", naya)):
+                    database.save_scan_result(
+                        sender=sender, subject=subject, risk_score=1,
+                        verdict="Safe", input_type="mailbox_sync",
+                        technical_score=0, link_score=0, ai_score=0,
+                        indicators=[], user_id=user["id"], scan_date=when)
+            history = database.get_unified_scan_history(user["id"], limit=None)
+            self.assertEqual(len(history), 3, history)
+            self.assertEqual(
+                [h["subject"] for h in history].count("Security alert"), 2)
+            # Naive UTC scan_dates are emitted with Z, sorted by instant.
+            self.assertTrue(all(h["scan_date"].endswith("Z") for h in history))
+            epochs = [database.parse_timestamp(h["scan_date"]).timestamp()
+                      for h in history]
+            self.assertEqual(epochs, sorted(epochs, reverse=True))
+        finally:
+            self.drop_user(user["id"])
+
+    def test_timestamp_normalization(self):
+        self.assertEqual(
+            database.normalize_timestamp("2026-12-07 17:01:00"),
+            "2026-12-07T17:01:00Z")
+        self.assertEqual(
+            database.normalize_timestamp("2026-12-07T22:01:00+05:00"),
+            "2026-12-07T17:01:00Z")
+        self.assertEqual(
+            database.normalize_timestamp("Mon, 07 Dec 2026 17:01:00 +0000"),
+            "2026-12-07T17:01:00Z")
+        self.assertIsNone(database.normalize_timestamp("Recent"))
+
+    def test_browser_log_and_dashboard_clicks_open_explanation(self):
+        """Real headless-browser click test (round 6): the old inline
+        onclick quoting threw 'Unexpected end of input' and no row —
+        Log, subject cell, NayaPay row, dashboard Inspect — opened
+        anything, while string-matching tests passed."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            for candidate in glob.glob(os.path.expanduser(
+                    "~/.local/lib/python*/site-packages")):
+                if candidate not in sys.path:
+                    sys.path.append(candidate)
+            try:
+                from playwright.sync_api import sync_playwright
+            except ImportError:
+                self.skipTest("playwright not available")
+        chrome = (os.environ.get("SHIELDMAIL_CHROME")
+                  or "/opt/hatch/bin/hatch-chromium-sandbox")
+        if not os.path.exists(chrome):
+            chrome = (shutil.which("chromium") or shutil.which("google-chrome")
+                      or shutil.which("chromium-browser"))
+        if not chrome:
+            self.skipTest("no chromium executable available")
+
+        root = Path(__file__).parent
+        user = {"id": 1, "email": "tester@example.test", "name": "Tester"}
+        history = [
+            {"id": 42, "scan_uid": "server-uid-42",
+             "sender": "PayPal <support@paypa1.example>",
+             "subject": "Verify now", "final_risk_score": 93,
+             "verdict": "High Risk / Phishing", "input_type": "direct",
+             "scan_date": "2026-12-07T17:00:00Z", "source": "scan",
+             "action": "Flagged",
+             "indicators": [{"rule_id": "RULE-X", "type": "Brand Impersonation",
+                             "severity": "High", "weight": 35,
+                             "description": "Lookalike domain"}],
+             "ai_summary": "Phishing explanation",
+             "technical_score": 80, "link_score": 70, "ai_score": 90},
+            {"id": -7, "scan_uid": "mailbox-uid-naya",
+             "external_message_id": "gmail_naya_1",
+             "message_id": "naya-1@nayapay.com",
+             "message_date": "2026-12-07T16:50:00Z",
+             "sender": "NayaPay <service@nayapay.com>",
+             "subject": "Transaction Notification", "final_risk_score": 0,
+             "verdict": "Safe", "input_type": "mailbox_sync",
+             # Naive UTC from an older server row: must display 10:01 PM PKT.
+             "scan_date": "2026-12-07 17:01:00", "source": "mailbox",
+             "action": "Allowed", "indicators": [], "ai_summary": "",
+             "technical_score": 0, "link_score": 0, "ai_score": 0},
+            {"id": -8, "scan_uid": "mailbox-uid-alert-a",
+             "external_message_id": "gmail_alert_a",
+             "message_date": "2026-12-07T16:40:00Z",
+             "sender": "Google <no-reply@accounts.google.com>",
+             "subject": "Security alert", "final_risk_score": 1,
+             "verdict": "Safe", "input_type": "mailbox_sync",
+             "scan_date": "2026-12-07T16:58:00Z", "source": "mailbox",
+             "action": "Allowed", "indicators": [], "ai_summary": "",
+             "technical_score": 0, "link_score": 0, "ai_score": 0},
+            {"id": -9, "scan_uid": "mailbox-uid-alert-b",
+             "external_message_id": "gmail_alert_b",
+             "message_date": "2026-12-07T16:45:00Z",
+             "sender": "Google <no-reply@accounts.google.com>",
+             "subject": "Security alert", "final_risk_score": 1,
+             "verdict": "Safe", "input_type": "mailbox_sync",
+             "scan_date": "2026-12-07T16:59:00Z", "source": "mailbox",
+             "action": "Allowed", "indicators": [], "ai_summary": "",
+             "technical_score": 0, "link_score": 0, "ai_score": 0},
+            # Duplicate of alert A from a later re-sync: must collapse.
+            {"id": 99, "scan_uid": "dup-alert-a",
+             "external_message_id": "gmail_alert_a",
+             "message_date": "2026-12-07T16:40:00Z",
+             "sender": "Google <no-reply@accounts.google.com>",
+             "subject": "Security alert", "final_risk_score": 1,
+             "verdict": "Safe", "input_type": "mailbox_sync",
+             "scan_date": "2026-12-07T17:20:00Z", "source": "scan",
+             "action": "Allowed", "indicators": [], "ai_summary": "",
+             "technical_score": 0, "link_score": 0, "ai_score": 0},
+        ]
+        manual = [{
+            "id": "local:manual-uid", "scan_uid": "manual-uid",
+            "server_scan_id": None, "owner": "email:tester@example.test",
+            "sender": "Crypto <giveaway@crypto-double.example>",
+            "subject": "Double your Bitcoin", "final_risk_score": 75,
+            "verdict": "High Risk / Phishing", "action": "Flagged",
+            "input_type": "direct", "scan_date": "2026-12-07T17:02:00Z",
+            "technical_score": 10, "link_score": 0, "ai_score": 85,
+            "ai_summary": "Crypto scam explanation",
+            "indicators": [{"rule_id": "RULE-CRYPTO-SCAM-21",
+                            "type": "Crypto Scam", "severity": "Critical",
+                            "weight": 45, "description": "Doubling scam"}],
+            "source": "manual_local"}]
+        # Pre-fix cached duplicates: legacy rows with no identity.
+        cached = []
+        for batch in ("2026-12-07 16:40:00", "2026-12-07 17:10:00"):
+            for subject, sender in (
+                    ("Security alert", "Google <no-reply@accounts.google.com>"),
+                    ("Security alert", "Google <no-reply@accounts.google.com>"),
+                    ("Transaction Notification", "NayaPay <service@nayapay.com>")):
+                cached.append({
+                    "id": f"legacy-{len(cached)}",
+                    "scan_uid": f"row:mailbox:{len(cached)}",
+                    "owner": "email:tester@example.test", "sender": sender,
+                    "subject": subject, "final_risk_score": 1,
+                    "verdict": "Safe", "action": "Allowed",
+                    "input_type": "mailbox_sync", "scan_date": batch,
+                    "source": "mailbox", "indicators": []})
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True, executable_path=chrome, args=["--no-sandbox"])
+            try:
+                page = browser.new_page(timezone_id="Asia/Karachi")
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.add_init_script(
+                    "localStorage.setItem('shieldmail_user', %s);"
+                    "localStorage.setItem("
+                    "'shieldmail_manual_scans_v1:email:tester@example.test', %s);"
+                    "localStorage.setItem("
+                    "'shieldmail_scan_history_cache_v1:email:tester@example.test', %s);"
+                    % (json.dumps(json.dumps(user)),
+                       json.dumps(json.dumps(manual)),
+                       json.dumps(json.dumps(cached))))
+
+                def route(request_route):
+                    url = request_route.request.url
+                    if "/api/auth/me" in url:
+                        data = {"logged_in": True, "user": user}
+                    elif "/api/auth/config" in url:
+                        data = {}
+                    elif "/api/history/" in url:
+                        data = dict(history[0], reply_to="", clean_preview="",
+                                    scores={"technical": 80,
+                                            "link_attachment": 70,
+                                            "ai_intent": 90})
+                    elif "/api/history" in url:
+                        data = {"history": history}
+                    elif "/api/stats" in url:
+                        data = {"total_scans": 5, "phishing_count": 2,
+                                "suspicious_count": 0, "safe_count": 3,
+                                "top_indicators": []}
+                    elif "/api/inbox" in url:
+                        data = {"connected": True,
+                                "mailboxes": [{"email": user["email"],
+                                               "provider": "gmail_oauth"}],
+                                "emails": [], "sync_status": {}}
+                    elif "/api/domains" in url:
+                        data = {"domains": []}
+                    elif "/api/allowlist" in url:
+                        data = {"allowlist": []}
+                    elif "shieldmail.test" in url:
+                        from urllib.parse import urlparse
+                        path = urlparse(url).path.lstrip("/") or "index.html"
+                        file_path = root / path
+                        if file_path.is_file():
+                            content_type = (
+                                "text/html" if path.endswith(".html") else
+                                "application/javascript"
+                                if path.endswith(".js") else "text/plain")
+                            request_route.fulfill(
+                                status=200, content_type=content_type,
+                                body=file_path.read_bytes())
+                        else:
+                            request_route.fulfill(status=404, body="not found")
+                        return
+                    else:
+                        request_route.abort()
+                        return
+                    request_route.fulfill(
+                        status=200, content_type="application/json",
+                        body=json.dumps(data))
+
+                page.route("**/*", route)
+                page.goto("http://shieldmail.test/index.html",
+                          wait_until="domcontentloaded")
+                page.wait_for_timeout(1500)
+
+                # 1 manual + 1 server + NayaPay + 2 alerts = 5 rows;
+                # identity duplicate + cached legacy duplicates collapsed.
+                page.evaluate("switchView('history')")
+                page.wait_for_timeout(500)
+                rows = page.locator("#history-tbody tr")
+                self.assertEqual(rows.count(), 5, rows.all_inner_texts())
+                log_text = page.locator("#history-tbody").inner_text()
+                self.assertEqual(log_text.count("Security alert"), 2)
+                self.assertEqual(log_text.count("Transaction Notification"), 1)
+                # Naive-UTC inbox row and ISO manual row both show PKT.
+                self.assertIn("10:01 PM", log_text)
+                self.assertIn("10:02 PM", log_text)
+                subjects = [rows.nth(i).locator("td").nth(2).inner_text()
+                            for i in range(rows.count())]
+                self.assertEqual(subjects[:3], [
+                    "Double your Bitcoin", "Transaction Notification",
+                    "Verify now"], subjects)
+
+                def assert_explanation(subject, signal=None):
+                    self.assertFalse(page.locator("#view-scanner").evaluate(
+                        "e => e.classList.contains('hidden')"))
+                    self.assertEqual(
+                        page.locator("#res-title").inner_text(), subject)
+                    self.assertFalse(page.locator("#result-active").evaluate(
+                        "e => e.classList.contains('hidden')"))
+                    if signal:
+                        self.assertIn(
+                            signal,
+                            page.locator("#subtab-content").inner_text())
+
+                # Dashboard Inspect button (manual local-only row).
+                page.evaluate("switchView('dashboard')")
+                page.wait_for_timeout(300)
+                page.locator(
+                    "#dash-threats-tbody tr:first-child button").click()
+                page.wait_for_timeout(500)
+                assert_explanation("Double your Bitcoin", "RULE-CRYPTO-SCAM-21")
+
+                # Dashboard row subject cell (server row).
+                page.evaluate("switchView('dashboard')")
+                page.wait_for_timeout(300)
+                page.locator("#dash-threats-tbody tr", has_text="Verify now") \
+                    .first.locator("td").nth(1).click()
+                page.wait_for_timeout(700)
+                assert_explanation("Verify now", "Brand Impersonation")
+
+                # Log row: NayaPay inbox row subject cell.
+                page.evaluate("switchView('history')")
+                page.wait_for_timeout(300)
+                page.locator("#history-tbody tr",
+                             has_text="Transaction Notification") \
+                    .first.locator("td").nth(2).click()
+                page.wait_for_timeout(500)
+                assert_explanation("Transaction Notification")
+
+                # Log row: manual local-only row.
+                page.evaluate("switchView('history')")
+                page.wait_for_timeout(300)
+                page.locator("#history-tbody tr",
+                             has_text="Double your Bitcoin") \
+                    .first.locator("td").nth(2).click()
+                page.wait_for_timeout(500)
+                assert_explanation("Double your Bitcoin", "RULE-CRYPTO-SCAM-21")
+
+                self.assertFalse(
+                    [e for e in errors if "Unexpected end of input" in e],
+                    errors)
+            finally:
+                browser.close()
 
 
 if __name__ == "__main__":

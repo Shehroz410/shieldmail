@@ -25,6 +25,24 @@
     return String(value == null ? '' : value).slice(0, maxLength || 500);
   }
 
+  // Server rows from older builds carry naive UTC strings
+  // ("2026-12-07 17:01:00"); Date.parse would read those as LOCAL
+  // time and shift inbox rows by the UTC offset while manual rows
+  // (ISO with Z) displayed correctly. Treat naive as UTC everywhere.
+  function parseScanDate(value) {
+    if (!value) return NaN;
+    let text = String(value).trim();
+    if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text)) {
+      text = text.replace(' ', 'T') + 'Z';
+    }
+    return Date.parse(text);
+  }
+
+  function normalizeScanDate(value) {
+    const ts = parseScanDate(value);
+    return Number.isFinite(ts) ? new Date(ts).toISOString() : cleanString(value, 80);
+  }
+
   function ownerKey(user) {
     if (!user) return '';
     const email = cleanString(user.email, 320).trim().toLowerCase();
@@ -60,7 +78,7 @@
     const scanUid = cleanString(result.scan_uid || fallbackUid(), 100);
     const indicators = (Array.isArray(result.indicators) ? result.indicators : [])
       .slice(0, MAX_SIGNALS).map(normalizeSignal).filter(Boolean);
-    const scanDate = cleanString(result.scan_date || nowIso || new Date().toISOString(), 80);
+    const scanDate = normalizeScanDate(result.scan_date || nowIso || new Date().toISOString());
     return {
       id: 'local:' + scanUid,
       scan_uid: scanUid,
@@ -74,6 +92,9 @@
       input_type: cleanString(
         result.input_type || (result.email_metadata && result.email_metadata.input_type) || 'manual_scan', 80),
       scan_date: scanDate,
+      external_message_id: cleanString(result.external_message_id, 200) || null,
+      message_id: cleanString(result.message_id, 300).replace(/^<|>$/g, '').toLowerCase() || null,
+      message_date: result.message_date ? normalizeScanDate(result.message_date) : null,
       technical_score: Number(result.technical_score) || 0,
       link_score: Number(result.link_score) || 0,
       ai_score: Number(result.ai_score) || 0,
@@ -99,6 +120,9 @@
       action: record.action,
       input_type: record.input_type,
       scan_date: record.scan_date,
+      external_message_id: record.external_message_id,
+      message_id: record.message_id,
+      message_date: record.message_date,
       technical_score: record.technical_score,
       link_score: record.link_score,
       ai_score: record.ai_score,
@@ -110,7 +134,9 @@
 
   function sortRecords(records) {
     return records.slice().sort(function (a, b) {
-      const byDate = String(b.scan_date || '').localeCompare(String(a.scan_date || ''));
+      const ta = parseScanDate(a.scan_date);
+      const tb = parseScanDate(b.scan_date);
+      const byDate = (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
       if (byDate) return byDate;
       return String(b.scan_uid || b.id || '').localeCompare(String(a.scan_uid || a.id || ''));
     });
@@ -173,8 +199,8 @@
   }
 
   function datesClose(a, b) {
-    const ta = Date.parse(a || '');
-    const tb = Date.parse(b || '');
+    const ta = parseScanDate(a);
+    const tb = parseScanDate(b);
     if (!Number.isFinite(ta) || !Number.isFinite(tb)) return false;
     return Math.abs(ta - tb) <= 10 * 60 * 1000;
   }
@@ -190,8 +216,35 @@
       String(uid).indexOf('local:') === 0;
   }
 
+  function mailboxIdentity(record) {
+    if (!record) return '';
+    const external = cleanString(record.external_message_id, 200).trim();
+    if (external) return 'external:' + external;
+    const messageId = cleanString(record.message_id, 300).trim()
+      .replace(/^<|>$/g, '').toLowerCase();
+    if (messageId) return 'message_id:' + messageId;
+    if (record.message_date) {
+      const ts = parseScanDate(record.message_date);
+      if (Number.isFinite(ts)) return 'message_date:' + new Date(ts).toISOString();
+    }
+    return '';
+  }
+
+  function isMailboxRecord(record) {
+    return cleanString(record && record.input_type, 80) === 'mailbox_sync';
+  }
+
   function isSameScan(a, b) {
     if (!a || !b) return false;
+    // Same mailbox email by stable identity, however many times it was
+    // re-synced/re-scanned and whichever instance produced the row.
+    // Identity wins over scan_uid: pre-fix duplicates carry random
+    // UIDs for the same email.
+    if (isMailboxRecord(a) && isMailboxRecord(b)) {
+      const identityA = mailboxIdentity(a);
+      const identityB = mailboxIdentity(b);
+      if (identityA && identityB) return identityA === identityB;
+    }
     if (!isSyntheticUid(a.scan_uid) && !isSyntheticUid(b.scan_uid)) {
       return String(a.scan_uid) === String(b.scan_uid);
     }
@@ -207,16 +260,6 @@
         datesClose(other.scan_date, local.scan_date)) {
       return true;
     }
-    // Same inbox deep scan represented as scan_history row on one
-    // instance and synthesized mailbox row on another / in cache.
-    if (cleanString(a.input_type, 80) === 'mailbox_sync' &&
-        cleanString(b.input_type, 80) === 'mailbox_sync' &&
-        senderEmail(a) && senderEmail(a) === senderEmail(b) &&
-        cleanString(a.subject, 500).trim().toLowerCase() ===
-          cleanString(b.subject, 500).trim().toLowerCase() &&
-        datesClose(a.scan_date, b.scan_date)) {
-      return true;
-    }
     return false;
   }
 
@@ -228,16 +271,89 @@
     else if (record.source === 'manual_local') score += 2;
     else if (record.source === 'mailbox') score += 1;
     if (!isSyntheticUid(record.scan_uid)) score += 2;
+    if (mailboxIdentity(record)) score += 2;
     return score;
+  }
+
+  // Legacy mailbox rows (cached before stable identity existed) were
+  // appended once per sync as a batch: two same-subject alerts scanned
+  // together, then both again after reload. Pairwise sender+subject
+  // matching cannot tell duplicates from distinct same-subject mail,
+  // so collapse by batch: keep the largest timestamp cluster
+  // (10-minute window) per sender+subject. When identity-backed rows
+  // exist for that sender+subject, legacy rows are their duplicates.
+  function collapseLegacyMailboxRows(records) {
+    const groups = {};
+    const passthrough = [];
+    (records || []).forEach(function (record) {
+      if (!isMailboxRecord(record)) { passthrough.push(record); return; }
+      const key = senderEmail(record) + '|' +
+        cleanString(record.subject, 500).trim().toLowerCase();
+      (groups[key] = groups[key] || []).push(record);
+    });
+    Object.keys(groups).forEach(function (key) {
+      const group = groups[key];
+      const identified = group.filter(function (r) { return mailboxIdentity(r); });
+      const legacy = group.filter(function (r) { return !mailboxIdentity(r); });
+      passthrough.push.apply(passthrough, identified);
+      if (!legacy.length || identified.length) return;
+      // Exact duplicates (same email as scan_history row and as
+      // mailbox row at the same instant) collapse first; distinct
+      // same-subject alerts scanned seconds apart survive.
+      const exact = new Map();
+      legacy.forEach(function (record) {
+        const key = normalizeScanDate(record.scan_date) || '';
+        const prior = exact.get(key);
+        if (!prior || recordRichness(record) > recordRichness(prior)) {
+          exact.set(key, record);
+        }
+      });
+      const ordered = Array.from(exact.values()).sort(function (a, b) {
+        return (parseScanDate(a.scan_date) || 0) - (parseScanDate(b.scan_date) || 0);
+      });
+      const clusters = [];
+      ordered.forEach(function (record) {
+        const ts = parseScanDate(record.scan_date) || 0;
+        const last = clusters[clusters.length - 1];
+        if (last && ts - (parseScanDate(last[last.length - 1].scan_date) || 0) <= 600000) {
+          last.push(record);
+        } else {
+          clusters.push([record]);
+        }
+      });
+      let best = clusters[0];
+      clusters.forEach(function (cluster) {
+        const clusterTs = parseScanDate(cluster[cluster.length - 1].scan_date) || 0;
+        const bestTs = parseScanDate(best[best.length - 1].scan_date) || 0;
+        if (cluster.length > best.length ||
+            (cluster.length === best.length && clusterTs > bestTs)) best = cluster;
+      });
+      passthrough.push.apply(passthrough, best);
+    });
+    return passthrough;
   }
 
   function dedupeRecords(records) {
     const out = [];
-    (records || []).forEach(function (record) {
+    collapseLegacyMailboxRows(records || []).forEach(function (record) {
       if (!record || typeof record !== 'object') return;
       const idx = out.findIndex(function (row) { return isSameScan(row, record); });
       if (idx === -1) out.push(record);
-      else if (recordRichness(record) > recordRichness(out[idx])) out[idx] = record;
+      else {
+        const kept = recordRichness(record) > recordRichness(out[idx])
+          ? record : out[idx];
+        const other = kept === record ? out[idx] : record;
+        const keptTs = parseScanDate(kept.scan_date);
+        const otherTs = parseScanDate(other.scan_date);
+        // First deep-scan time stands; re-sync duplicates must not
+        // reorder the Log.
+        if (Number.isFinite(otherTs) &&
+            (!Number.isFinite(keptTs) || otherTs < keptTs)) {
+          out[idx] = Object.assign({}, kept, { scan_date: other.scan_date });
+        } else {
+          out[idx] = kept;
+        }
+      }
     });
     return sortRecords(out);
   }
@@ -275,7 +391,10 @@
       verdict: cleanString(record.verdict || 'Scanned', 100),
       action: cleanString(record.action || '', 200),
       input_type: cleanString(record.input_type || 'manual_scan', 80),
-      scan_date: cleanString(record.scan_date || '', 80),
+      scan_date: record.scan_date ? normalizeScanDate(record.scan_date) : '',
+      external_message_id: cleanString(record.external_message_id, 200) || null,
+      message_id: cleanString(record.message_id, 300).replace(/^<|>$/g, '').toLowerCase() || null,
+      message_date: record.message_date ? normalizeScanDate(record.message_date) : null,
       technical_score: Number(record.technical_score) || 0,
       link_score: Number(record.link_score) || 0,
       ai_score: Number(record.ai_score) || 0,
@@ -380,7 +499,8 @@
         : d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', timeZone: 'UTC' }));
     }
     (records || []).forEach(function (record) {
-      const key = String(record.scan_date || '').slice(0, 10);
+      const ts = parseScanDate(record.scan_date);
+      const key = Number.isFinite(ts) ? new Date(ts).toISOString().slice(0, 10) : '';
       if (!byDay[key]) return;
       const cat = category(record);
       if (cat === 'safe') byDay[key].safe += 1;
@@ -412,6 +532,9 @@
     rememberResult: rememberResult,
     clearRecords: clearRecords,
     isSameScan: isSameScan,
+    mailboxIdentity: mailboxIdentity,
+    parseScanDate: parseScanDate,
+    normalizeScanDate: normalizeScanDate,
     mergeRecords: mergeRecords,
     dedupeRecords: dedupeRecords,
     deriveScanView: deriveScanView,

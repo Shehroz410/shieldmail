@@ -21,7 +21,7 @@ from database import (
     update_mailbox_message_risk, flag_mailbox_messages,
     get_user_allowlist, add_allowlist_entry, delete_allowlist_entry,
     get_mailbox_scan_log, get_unified_scan_history,
-    scan_category,
+    scan_category, normalize_timestamp, parse_timestamp,
     clear_user_mailbox_messages
 )
 from scanner.parser import parse_direct_input, parse_eml_bytes
@@ -1128,6 +1128,7 @@ def _auto_scan_unscanned_messages(user_id: int, fetched_emails: list, limit: int
             failed_count += 1
             continue
         parsed.input_type = "mailbox_sync"
+        parsed.external_message_id = msg_id
         try:
             result = run_full_scan(parsed, user_id=user_id, save_to_db=True,
                                    preferences=_scan_preferences())
@@ -1316,7 +1317,7 @@ def _build_inbox_payload(user_id: int, sync_outcome: dict = None) -> dict:
     mb = mailboxes[0] if mailboxes else {}
     campaigns = detect_phishing_campaigns(emails) if emails else []
     sync_info = {
-        "last_sync_at": mb.get("last_sync_at"),
+        "last_sync_at": normalize_timestamp(mb.get("last_sync_at")),
         "last_sync_status": (sync_outcome or {}).get("status") or mb.get("last_sync_status"),
         "last_sync_count": (sync_outcome or {}).get("fetched_count") if sync_outcome and "fetched_count" in sync_outcome else mb.get("last_sync_count"),
         "last_sync_error": (sync_outcome or {}).get("error") if (sync_outcome and not sync_outcome.get("success")) else mb.get("last_sync_error"),
@@ -1442,6 +1443,7 @@ def scan_inbox_item(msg_id):
         return jsonify({"error": "Inbox message not found or Gmail authorization expired. Please sync or reconnect your mailbox."}), 404
 
     parsed.input_type = "mailbox_sync"
+    parsed.external_message_id = msg_id
     result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
                            preferences=_scan_preferences())
     update_mailbox_message_risk(user_id, msg_id, result.get("final_risk_score", 0), result.get("verdict", "Safe"), action=result.get("action"))
@@ -1700,8 +1702,8 @@ def get_stats():
         top_indicators = []
 
     # Daily scan activity for the selected dashboard range.
-    from datetime import datetime, timedelta
-    today = datetime.utcnow().date()
+    from datetime import datetime, timedelta, timezone
+    today = datetime.now(timezone.utc).date()
     range_days = 30 if request.args.get("range") == "monthly" else 7
     daily_labels = []
     daily_safe = []
@@ -1716,7 +1718,8 @@ def get_stats():
 
     # Daily activity from the same unified rows as the counters above.
     for row in unified_rows:
-        s_date = str(row.get("scan_date") or "")[:10]
+        _dt = parse_timestamp(row.get("scan_date"))
+        s_date = _dt.date().isoformat() if _dt else ""
         if s_date in day_stats:
             category = scan_category(row.get("verdict"), row.get("final_risk_score"))
             if category == "safe":

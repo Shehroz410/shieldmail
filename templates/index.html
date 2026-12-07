@@ -867,7 +867,7 @@
 
   <div id="toast" class="hidden fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-xl fade-up"></div>
 
-  <script src="/static/js/manual-scan-store.js?v=5"></script>
+  <script src="/static/js/manual-scan-store.js?v=6"></script>
   <script>
     const VIEW_TITLES = {
       dashboard: 'Dashboard',
@@ -1204,6 +1204,34 @@
 
     function escapeHtml(s) {
       return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // All Log/sync timestamps display in the user's local time from
+    // an unambiguous instant. Naive strings from older server rows
+    // are UTC (SQLite CURRENT_TIMESTAMP), not local time.
+    function parseTimestampMs(value) {
+      const store = manualScanStore();
+      if (store && store.parseScanDate) return store.parseScanDate(value);
+      if (!value) return NaN;
+      let text = String(value).trim();
+      if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text)) {
+        text = text.replace(' ', 'T') + 'Z';
+      }
+      return Date.parse(text);
+    }
+
+    function formatLocalTime(value) {
+      const ts = parseTimestampMs(value);
+      if (!Number.isFinite(ts)) return value || 'Recent';
+      return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function formatLocalDateTime(value) {
+      const ts = parseTimestampMs(value);
+      if (!Number.isFinite(ts)) return value || 'Recent';
+      return new Date(ts).toLocaleString([], {
+        month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit'
+      });
     }
 
     // -------------------------------------------------------------
@@ -1583,13 +1611,13 @@
             ? 'text-rose-600 dark:text-rose-400'
             : (risk >= 31 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400');
           return `
-            <tr onclick="inspectHistoryItem(${JSON.stringify(String(m.id))})" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
+            <tr data-history-id="${escapeHtml(String(m.id))}" onclick="inspectHistoryItem(this.dataset.historyId)" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
               <td class="py-3 pr-3 font-medium text-slate-900 dark:text-white max-w-[170px] truncate font-mono">${escapeHtml(m.sender)}</td>
               <td class="py-3 pr-3 text-slate-600 dark:text-slate-300 max-w-[200px] truncate">${escapeHtml(m.subject)}</td>
               <td class="py-3 pr-3 font-mono font-bold whitespace-nowrap ${riskColor}">${risk}%</td>
               <td class="py-3 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${riskColor} bg-slate-100 dark:bg-slate-800">${escapeHtml(m.verdict || 'Scanned')}</span></td>
               <td class="py-3 text-right">
-                <button onclick="inspectHistoryItem(${JSON.stringify(String(m.id))})" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 hover:text-white text-[11px] font-semibold transition">Inspect</button>
+                <button data-history-id="${escapeHtml(String(m.id))}" onclick="event.stopPropagation(); inspectHistoryItem(this.dataset.historyId)" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 hover:text-white text-[11px] font-semibold transition">Inspect</button>
               </td>
             </tr>`;
         }).join('');
@@ -2039,10 +2067,10 @@
         const cls = (risk >= 70 || h.verdict === 'High Risk / Phishing')
           ? 'text-rose-600 dark:text-rose-400'
           : (risk >= 31 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400');
-        const timeStr = h.scan_date ? new Date(h.scan_date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (h.time || 'Recent');
+        const timeStr = h.scan_date ? formatLocalTime(h.scan_date) : (h.time || 'Recent');
 
         return `
-          <tr onclick="inspectHistoryItem(${JSON.stringify(String(h.id))})" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
+          <tr data-history-id="${escapeHtml(String(h.id))}" onclick="inspectHistoryItem(this.dataset.historyId)" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
             <td class="py-3.5 px-5 font-mono text-slate-500 whitespace-nowrap">${escapeHtml(timeStr)}</td>
             <td class="py-3.5 px-4 font-mono font-medium text-slate-900 dark:text-slate-200 max-w-[190px] truncate">${escapeHtml(h.sender || 'Unknown')}</td>
             <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300 max-w-[240px] truncate">${escapeHtml(h.subject || 'No Subject')}</td>
@@ -2074,8 +2102,10 @@
 
     async function inspectHistoryItem(id) {
       const local = (state.history || []).find(h => String(h.id) === String(id));
-      // Local-only manual copies have no server row to fetch.
-      if (local && local.source === 'manual_local') {
+      // Local-only manual copies and synthesized mailbox rows have no
+      // fetchable server scan row; open their stored explanation.
+      if (local && (local.source === 'manual_local' || local.source === 'mailbox' ||
+          String(id).indexOf('local:') === 0 || Number(id) < 0)) {
         renderStoredHistoryItem(local);
         return;
       }
@@ -2098,6 +2128,8 @@
         else showToast("Error inspecting audit record.");
       }
     }
+
+    window.inspectHistoryItem = inspectHistoryItem;
 
     // -------------------------------------------------------------
     // LIVE INBOX VIEW (Live from /api/inbox)
@@ -2151,7 +2183,7 @@
 
       if (syncMeta) {
         if (isConnected && state.syncStatus && state.syncStatus.last_sync_at) {
-          const ts = new Date(state.syncStatus.last_sync_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const ts = formatLocalTime(state.syncStatus.last_sync_at);
           const fetchedCount = state.syncStatus.last_sync_count ?? state.inbox.length;
           const scannedCount = state.syncStatus.auto_scanned_count || 0;
           const failedCount = state.syncStatus.auto_scan_failed_count || 0;
@@ -2333,7 +2365,7 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span data-msg-id="${escapeHtml(m.id)}" onclick="scanInboxItem(this.dataset.msgId)" title="View threat explanation" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold cursor-pointer ${badgeCls}">${risk}% RISK</span>
                 ${m.deep_scanned ? '<span class="px-2 py-0.5 rounded-md text-[9px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400">Deep scan complete</span>' : ''}
-                <span class="text-[11px] font-mono text-slate-400">${escapeHtml(m.date || 'Recent')}</span>
+                <span class="text-[11px] font-mono text-slate-400">${escapeHtml(formatLocalDateTime(m.date))}</span>
                 ${(m.badges || []).map(b => {
                   let bClass = 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20';
                   if (b.includes('Wire')) bClass = 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20';

@@ -4,7 +4,9 @@ import sqlite3
 import hashlib
 import binascii
 import re
-from datetime import datetime
+import uuid
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from config import Config
 from scanner.crypto import encrypt_credential, decrypt_credential
@@ -23,6 +25,61 @@ try:
     HAS_PSYCOPG2 = True
 except ImportError:
     HAS_PSYCOPG2 = False
+
+def parse_timestamp(value):
+    """Parse DB/API/email timestamps into an aware UTC datetime.
+
+    SQLite CURRENT_TIMESTAMP and older ShieldMail rows are naive UTC
+    strings (``YYYY-MM-DD HH:MM:SS``). Browsers parse those as local
+    time, which shifted inbox rows by the user's UTC offset while
+    manual rows already carried a ``Z`` suffix. Treat naive values as
+    UTC here and always emit an explicit ``Z`` from the API.
+    """
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        text = str(value).strip()
+        if not text or text.lower() in ("recent", "none", "null"):
+            return None
+        dt = None
+        iso_text = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+        try:
+            dt = datetime.fromisoformat(iso_text)
+        except ValueError:
+            try:
+                dt = parsedate_to_datetime(text)
+            except (TypeError, ValueError, IndexError, OverflowError):
+                return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def normalize_timestamp(value):
+    """Return an unambiguous ISO-8601 UTC timestamp (``...Z``) or None."""
+    dt = parse_timestamp(value)
+    if dt is None:
+        return None
+    return dt.isoformat().replace("+00:00", "Z")
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def mailbox_scan_uid(user_id, external_message_id) -> str:
+    """Deterministic scan UID for one mailbox message.
+
+    Re-syncing/re-scanning the same Gmail/Outlook/IMAP message on any
+    ephemeral instance produces the same UID, so the browser cache and
+    server history de-duplicate it instead of adding a Log row per sync.
+    """
+    return str(uuid.uuid5(
+        uuid.NAMESPACE_URL,
+        f"shieldmail:mailbox:{user_id}:{external_message_id}"))
+
 
 def is_postgres() -> bool:
     return bool(Config.DATABASE_URL and Config.DATABASE_URL.startswith(("postgres://", "postgresql://")) and HAS_PSYCOPG2)
@@ -322,6 +379,11 @@ def init_db():
         ("scan_history", f"ALTER TABLE scan_history {add_col} ai_analysis_json TEXT"),
         ("scan_history", f"ALTER TABLE scan_history {add_col} action TEXT"),
         ("scan_history", f"ALTER TABLE scan_history {add_col} scan_uid TEXT"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} external_message_id TEXT"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} message_id TEXT"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} message_date TEXT"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} message_id TEXT"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} deep_scanned_at TEXT"),
         ("threat_indicators", f"ALTER TABLE threat_indicators {add_col} rule_id TEXT"),
         ("threat_indicators", f"ALTER TABLE threat_indicators {add_col} weight INTEGER DEFAULT 0"),
     ]
@@ -343,6 +405,9 @@ def init_db():
         cursor.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_scan_history_scan_uid "
             "ON scan_history(scan_uid)")
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_scan_history_mailbox_identity "
+            "ON scan_history(user_id, external_message_id)")
         conn.commit()
     except Exception:
         try:
@@ -471,11 +536,15 @@ def add_user_mailbox(user_id: int, provider: str, email_address: str, plaintext_
         return mb_id
 
 def get_user_mailboxes(user_id: int) -> list:
-    return execute_sql("""
+    rows = execute_sql("""
         SELECT id, user_id, provider, email_address, imap_host, imap_port, is_active,
                connected_at, last_sync_at, last_sync_status, last_sync_count, last_sync_error, last_error_at
         FROM user_mailboxes WHERE user_id = ? ORDER BY connected_at DESC
-    """, (user_id,), fetchall=True)
+    """, (user_id,), fetchall=True) or []
+    for row in rows:
+        for field in ("connected_at", "last_sync_at", "last_error_at"):
+            row[field] = normalize_timestamp(row.get(field))
+    return rows
 
 def update_mailbox_credentials(mailbox_id: int, user_id: int, plaintext_creds: str) -> bool:
     encrypted_creds = encrypt_credential(plaintext_creds)
@@ -493,20 +562,20 @@ def update_mailbox_sync_status(mailbox_id: int, user_id: int, status: str, count
     if status in ("ok", "completed", "empty", "no_new_messages"):
         execute_sql("""
             UPDATE user_mailboxes
-            SET last_sync_at = CURRENT_TIMESTAMP,
+            SET last_sync_at = ?,
                 last_sync_status = ?,
                 last_sync_count = ?,
                 last_sync_error = NULL
             WHERE id = ? AND user_id = ?
-        """, (status, count if count is not None else 0, mailbox_id, user_id))
+        """, (utc_now_iso(), status, count if count is not None else 0, mailbox_id, user_id))
     else:
         execute_sql("""
             UPDATE user_mailboxes
             SET last_sync_status = ?,
                 last_sync_error = ?,
-                last_error_at = CURRENT_TIMESTAMP
+                last_error_at = ?
             WHERE id = ? AND user_id = ?
-        """, (status, (error or "")[:500], mailbox_id, user_id))
+        """, (status, (error or "")[:500], utc_now_iso(), mailbox_id, user_id))
 
 def upsert_mailbox_messages(user_id: int, mailbox_id: int, messages: list) -> tuple[int, int]:
     """
@@ -531,6 +600,9 @@ def upsert_mailbox_messages(user_id: int, mailbox_id: int, messages: list) -> tu
         att_json = json.dumps(m.get("attachments", []))
         risk_val = float(m.get("risk", 0) or 0)
         verdict_val = m.get("verdict") or ("High Risk / Phishing" if risk_val >= 70 else ("Suspicious" if risk_val >= 31 else "Safe"))
+        message_date = normalize_timestamp(m.get("message_date") or m.get("date"))
+        message_id = str(m.get("message_id") or "").strip().strip("<>").lower() or None
+        synced_at = utc_now_iso()
 
         if existing:
             if existing.get("deep_scanned"):
@@ -539,20 +611,23 @@ def upsert_mailbox_messages(user_id: int, mailbox_id: int, messages: list) -> tu
             execute_sql("""
                 UPDATE mailbox_messages
                 SET mailbox_id = ?, sender = ?, reply_to = ?, subject = ?, message_date = ?,
+                    message_id = COALESCE(?, message_id),
                     risk_score = ?, verdict = ?, badges_json = ?, links_count = ?, attachments_json = ?,
-                    synced_at = CURRENT_TIMESTAMP
+                    synced_at = CASE WHEN deep_scanned = 1 THEN synced_at ELSE ? END
                 WHERE id = ?
             """, (
                 mailbox_id,
                 m.get("sender", "Unknown"),
                 m.get("reply_to", ""),
                 m.get("subject", "(No Subject)"),
-                m.get("date", "Recent"),
+                message_date,
+                message_id,
                 risk_val,
                 verdict_val,
                 badges_json,
                 int(m.get("links_count", 0) or 0),
                 att_json,
+                synced_at,
                 existing["id"],
             ))
             saved_count += 1
@@ -560,8 +635,9 @@ def upsert_mailbox_messages(user_id: int, mailbox_id: int, messages: list) -> tu
             execute_sql("""
                 INSERT INTO mailbox_messages (
                     user_id, mailbox_id, external_message_id, provider, sender, reply_to,
-                    subject, message_date, risk_score, verdict, badges_json, links_count, attachments_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    subject, message_date, message_id, risk_score, verdict, badges_json,
+                    links_count, attachments_json, synced_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 user_id,
                 mailbox_id,
@@ -570,12 +646,14 @@ def upsert_mailbox_messages(user_id: int, mailbox_id: int, messages: list) -> tu
                 m.get("sender", "Unknown"),
                 m.get("reply_to", ""),
                 m.get("subject", "(No Subject)"),
-                m.get("date", "Recent"),
+                message_date,
+                message_id,
                 risk_val,
                 verdict_val,
                 badges_json,
                 int(m.get("links_count", 0) or 0),
                 att_json,
+                synced_at,
             ))
             saved_count += 1
             new_count += 1
@@ -585,7 +663,7 @@ def get_mailbox_messages(user_id: int, limit: int = 50) -> list:
     if not user_id:
         return []
     rows = execute_sql("""
-        SELECT external_message_id, provider, sender, reply_to, subject, message_date,
+        SELECT external_message_id, provider, sender, reply_to, subject, message_date, message_id,
                risk_score, verdict, badges_json, links_count, attachments_json, deep_scanned, action, synced_at
         FROM mailbox_messages
         WHERE user_id = ?
@@ -608,7 +686,10 @@ def get_mailbox_messages(user_id: int, limit: int = 50) -> list:
             "sender": r.get("sender", "Unknown"),
             "reply_to": r.get("reply_to", ""),
             "subject": r.get("subject", "(No Subject)"),
-            "date": r.get("message_date", "Recent"),
+            "date": normalize_timestamp(r.get("message_date")) or "Recent",
+            "message_date": normalize_timestamp(r.get("message_date")),
+            "message_id": r.get("message_id"),
+            "synced_at": normalize_timestamp(r.get("synced_at")),
             "risk": float(r.get("risk_score") or 0),
             "verdict": r.get("verdict") or "Safe",
             "badges": badges,
@@ -643,9 +724,10 @@ def update_mailbox_message_risk(user_id: int, external_message_id: str, risk_sco
         action = default_action_for_score(risk_score)
     execute_sql("""
         UPDATE mailbox_messages
-        SET risk_score = ?, verdict = ?, deep_scanned = 1, action = ?
+        SET risk_score = ?, verdict = ?, deep_scanned = 1, action = ?,
+            deep_scanned_at = COALESCE(deep_scanned_at, ?)
         WHERE user_id = ? AND external_message_id = ?
-    """, (float(risk_score or 0), verdict, action, user_id, external_message_id))
+    """, (float(risk_score or 0), verdict, action, utc_now_iso(), user_id, external_message_id))
 
 def default_action_for_score(risk_score) -> str:
     """Truthful action label: mailbox access is read-only, mail is never moved."""
@@ -695,11 +777,15 @@ def delete_user_mailbox(mailbox_id: int, user_id: int) -> bool:
 
 # ----------------- Scan History & Audit Log (Tenant-Isolated, Zero Body Storage) -----------------
 
-def save_scan_result(sender, subject, risk_score, verdict, input_type, technical_score, link_score, ai_score, indicators, override_applied=False, user_id=None, ai_summary=None, ai_analysis=None, action=None, scan_uid=None):
+def save_scan_result(sender, subject, risk_score, verdict, input_type, technical_score, link_score, ai_score, indicators, override_applied=False, user_id=None, ai_summary=None, ai_analysis=None, action=None, scan_uid=None, external_message_id=None, message_id=None, message_date=None, scan_date=None):
     """
     Saves scan metadata and threat indicators adhering to Zero Body Storage policy.
     Raw email text is NOT saved. The AI rationale/signals ARE saved so reopening
     a stored verdict shows the original explanation, not a regenerated one.
+
+    Mailbox deep scans are idempotent: re-syncing or re-scanning the same
+    external message updates its one history row (stable scan_uid)
+    instead of appending a duplicate Log row on every reload/sync.
     """
     sender_domain = ""
     if "@" in sender:
@@ -713,20 +799,61 @@ def save_scan_result(sender, subject, risk_score, verdict, input_type, technical
         except (TypeError, ValueError):
             ai_analysis_json = None
 
+    external_message_id = str(external_message_id or "").strip() or None
+    message_id = str(message_id or "").strip().strip("<>").lower() or None
+    message_date = normalize_timestamp(message_date)
+    scan_date = normalize_timestamp(scan_date) or utc_now_iso()
     if not scan_uid:
-        import uuid as _uuid
-        scan_uid = str(_uuid.uuid4())
-    scan_id = execute_sql("""
-        INSERT INTO scan_history (
-            user_id, sender, sender_domain, subject, final_risk_score,
-            verdict, input_type, technical_score, link_score, ai_score, override_applied,
-            ai_summary, ai_analysis_json, action, scan_uid
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (
-        user_id, sender, sender_domain, subject, risk_score,
-        verdict, input_type, technical_score, link_score, ai_score, 1 if override_applied else 0,
-        ai_summary, ai_analysis_json, action, scan_uid
-    ), return_lastrowid=True)
+        if input_type == "mailbox_sync" and external_message_id:
+            scan_uid = mailbox_scan_uid(user_id, external_message_id)
+        else:
+            scan_uid = str(uuid.uuid4())
+
+    existing = None
+    if scan_uid:
+        existing = execute_sql(
+            "SELECT id, scan_date FROM scan_history WHERE scan_uid = ? AND "
+            "((user_id IS NULL AND ? IS NULL) OR user_id = ?)",
+            (scan_uid, user_id, user_id), fetchone=True)
+    if not existing and user_id and input_type == "mailbox_sync" and external_message_id:
+        existing = execute_sql(
+            "SELECT id, scan_date FROM scan_history WHERE user_id = ? AND "
+            "input_type = 'mailbox_sync' AND external_message_id = ? "
+            "ORDER BY scan_date DESC, id DESC",
+            (user_id, external_message_id), fetchone=True)
+    if existing and input_type == "mailbox_sync":
+        # First deep-scan time stands; re-syncs must not reorder the Log.
+        scan_date = normalize_timestamp(existing.get("scan_date")) or scan_date
+
+    values = (
+        scan_date, sender, sender_domain, subject, risk_score,
+        verdict, input_type, technical_score, link_score, ai_score,
+        1 if override_applied else 0, ai_summary, ai_analysis_json,
+        action, scan_uid, external_message_id, message_id, message_date,
+    )
+    if existing:
+        scan_id = existing["id"]
+        execute_sql("""
+            UPDATE scan_history SET
+                scan_date = ?, sender = ?, sender_domain = ?, subject = ?,
+                final_risk_score = ?, verdict = ?, input_type = ?,
+                technical_score = ?, link_score = ?, ai_score = ?,
+                override_applied = ?, ai_summary = ?, ai_analysis_json = ?,
+                action = ?, scan_uid = ?, external_message_id = ?,
+                message_id = COALESCE(?, message_id),
+                message_date = COALESCE(?, message_date)
+            WHERE id = ?
+        """, values + (scan_id,))
+        execute_sql("DELETE FROM threat_indicators WHERE scan_id = ?", (scan_id,))
+    else:
+        scan_id = execute_sql("""
+            INSERT INTO scan_history (
+                user_id, scan_date, sender, sender_domain, subject, final_risk_score,
+                verdict, input_type, technical_score, link_score, ai_score, override_applied,
+                ai_summary, ai_analysis_json, action, scan_uid,
+                external_message_id, message_id, message_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (user_id,) + values, return_lastrowid=True)
 
     for ind in indicators:
         execute_sql("""
@@ -749,12 +876,14 @@ def get_mailbox_scan_log(user_id: int, limit: int = 50) -> list:
     Used when scan_history has no rows for the user (e.g. ephemeral
     serverless SQLite lost the history table between instances) so the
     dashboard/log still reflect the inbox deep scans that did happen.
-    IDs are negated mailbox row IDs to avoid colliding with scan IDs.
+    IDs are negated mailbox row IDs to avoid colliding with scan IDs;
+    the stable identity is external_message_id + deterministic scan_uid.
     """
     if not user_id:
         return []
     rows = execute_sql("""
-        SELECT id, sender, subject, risk_score, verdict, action, synced_at
+        SELECT id, external_message_id, message_id, message_date, sender,
+               subject, risk_score, verdict, action, synced_at, deep_scanned_at
         FROM mailbox_messages
         WHERE user_id = ? AND deep_scanned = 1
         ORDER BY synced_at DESC, id DESC
@@ -762,12 +891,17 @@ def get_mailbox_scan_log(user_id: int, limit: int = 50) -> list:
     """, (user_id, limit), fetchall=True) or []
     return [{
         "id": -int(r["id"]),
+        "scan_uid": mailbox_scan_uid(user_id, r.get("external_message_id")),
+        "external_message_id": r.get("external_message_id"),
+        "message_id": r.get("message_id"),
+        "message_date": normalize_timestamp(r.get("message_date")),
         "sender": r.get("sender") or "Unknown",
         "subject": r.get("subject") or "(No Subject)",
         "final_risk_score": float(r.get("risk_score") or 0),
         "verdict": r.get("verdict") or "Safe",
         "action": r.get("action"),
-        "scan_date": r.get("synced_at"),
+        "scan_date": normalize_timestamp(
+            r.get("deep_scanned_at") or r.get("synced_at")),
         "input_type": "mailbox_sync",
         "threat_count": 0,
         "source": "mailbox",
@@ -792,28 +926,120 @@ def get_mailbox_scan_counts(user_id: int) -> dict:
     return counts
 
 def _history_match_key(sender, subject) -> tuple:
-    """Identity key used to recognise the same inbox deep scan recorded in
-    both scan_history (input_type='mailbox_sync') and mailbox_messages."""
+    """Sender+subject grouping key for inbox deep scans."""
     s = str(sender or "").strip().lower()
     if "<" in s and ">" in s:
         s = s.split("<", 1)[1].split(">", 1)[0].strip()
     return (s, str(subject or "").strip().lower())
 
 
+def _mailbox_identity(row):
+    """Stable per-email identity, strongest first.
+
+    Gmail/Outlook/IMAP external id, then RFC Message-ID, then the
+    email's own Date header (distinguishes two same-subject alerts).
+    Legacy rows with none of these return None and are handled by
+    batch collapse in _dedupe_mailbox_rows.
+    """
+    external = str(row.get("external_message_id") or "").strip()
+    if external:
+        return ("external", external)
+    message_id = str(row.get("message_id") or "").strip().strip("<>").lower()
+    if message_id:
+        return ("message_id", message_id)
+    message_date = normalize_timestamp(row.get("message_date"))
+    if message_date:
+        return ("message_date", message_date)
+    return None
+
+
+def _row_epoch(row) -> float:
+    dt = parse_timestamp(row.get("scan_date"))
+    return dt.timestamp() if dt else 0.0
+
+
+def _row_richness(row) -> int:
+    score = int(row.get("threat_count") or 0) * 2
+    if row.get("ai_summary"):
+        score += 2
+    if row.get("source") == "scan":
+        score += 3
+    elif row.get("source") == "mailbox":
+        score += 1
+    if _mailbox_identity(row):
+        score += 2
+    return score
+
+
+def _dedupe_mailbox_rows(rows) -> list:
+    """Collapse inbox deep-scan duplicates to one row per email.
+
+    Identity-backed rows group by external id / Message-ID / email
+    date. Legacy rows (pre-identity, e.g. cached or old DB rows) for a
+    sender+subject that now has identity-backed rows are duplicates of
+    those emails and are dropped. Legacy-only groups were appended
+    once per sync as a batch (two same-subject alerts scanned together,
+    then both again on the next reload): keep the largest batch
+    (timestamps within 10 minutes) so distinct same-subject emails in
+    one batch survive while repeat batches collapse.
+    """
+    groups = {}
+    for row in rows:
+        groups.setdefault(_history_match_key(row.get("sender"), row.get("subject")), []).append(row)
+    kept = []
+    for group in groups.values():
+        by_identity = {}
+        legacy = []
+        for row in group:
+            identity = _mailbox_identity(row)
+            if identity:
+                current = by_identity.get(identity)
+                if current is None or (_row_richness(row), _row_epoch(row)) >= \
+                        (_row_richness(current), _row_epoch(current)):
+                    by_identity[identity] = row
+            else:
+                legacy.append(row)
+        for row in by_identity.values():
+            duplicates = [r for r in group
+                          if _mailbox_identity(r) == _mailbox_identity(row)]
+            earliest = min((r.get("scan_date") for r in duplicates
+                            if r.get("scan_date")), default=None)
+            if earliest and earliest < (row.get("scan_date") or "9999"):
+                row = dict(row, scan_date=earliest)
+            kept.append(row)
+        if legacy and not by_identity:
+            # Exact duplicates (same email as scan_history row and as
+            # mailbox row at the same instant) collapse first;
+            # distinct same-subject alerts seconds apart survive.
+            exact = {}
+            for row in legacy:
+                key = row.get("scan_date")
+                prior = exact.get(key)
+                if prior is None or _row_richness(row) > _row_richness(prior):
+                    exact[key] = row
+            ordered = sorted(exact.values(), key=_row_epoch)
+            clusters = []
+            for row in ordered:
+                if clusters and _row_epoch(row) - _row_epoch(clusters[-1][-1]) <= 600:
+                    clusters[-1].append(row)
+                else:
+                    clusters.append([row])
+            # Largest batch wins; ties go to the most recent batch.
+            best = max(clusters, key=lambda c: (len(c), _row_epoch(c[-1])))
+            kept.extend(best)
+    return kept
+
+
 def get_unified_scan_history(user_id: int, limit: int = 50) -> list:
     """One consistent audit log: manual scans + inbox deep scans.
 
-    Manual scans live in scan_history; inbox deep scans live in
-    mailbox_messages AND (when the deep scan ran through the scanner)
-    also as scan_history rows with input_type='mailbox_sync'. Merging
-    both naively double-counts inbox scans, while showing only one
-    source makes the other vanish (the live bug: manual scans missing
-    from the Log, counters disagreeing with the table). Here each
-    deep-scanned mailbox message is matched against one mailbox_sync
-    history row (same sender+subject) and shown once — preferring the
-    richer history row — and unmatched rows from either source are
-    kept, so ephemeral-DB history loss still surfaces mailbox scans
-    and clearing the mailbox still leaves history rows.
+    Inbox deep scans are de-duplicated by stable email identity
+    (external message id / Message-ID / email date), so re-syncing the
+    same mailbox — including on a fresh ephemeral instance that
+    re-scans everything — never adds duplicate Log rows or inflates
+    counters. Legacy duplicate rows without identity collapse too.
+    All timestamps are emitted as ISO-8601 UTC and rows sort by the
+    actual instant.
     """
     if not user_id:
         return []
@@ -826,25 +1052,20 @@ def get_unified_scan_history(user_id: int, limit: int = 50) -> list:
         ORDER BY h.scan_date DESC, h.id DESC
         LIMIT 1000
     """, (user_id,), fetchall=True) or []
-    merged = []
-    # Multiset of mailbox_sync history rows available to "cover" a
-    # deep-scanned mailbox message so it is not listed twice.
-    cover = {}
+    manual_rows = []
+    mailbox_rows = []
     for row in history_rows:
         row = dict(row)
         row["source"] = "scan"
-        merged.append(row)
+        row["scan_date"] = normalize_timestamp(row.get("scan_date"))
+        row["message_date"] = normalize_timestamp(row.get("message_date"))
         if row.get("input_type") == "mailbox_sync":
-            key = _history_match_key(row.get("sender"), row.get("subject"))
-            cover[key] = cover.get(key, 0) + 1
-    for mb_row in get_mailbox_scan_log(user_id, limit=1000):
-        key = _history_match_key(mb_row.get("sender"), mb_row.get("subject"))
-        if cover.get(key):
-            cover[key] -= 1
-            continue
-        merged.append(mb_row)
-    merged.sort(key=lambda r: (str(r.get("scan_date") or ""), int(r.get("id") or 0)),
-                reverse=True)
+            mailbox_rows.append(row)
+        else:
+            manual_rows.append(row)
+    mailbox_rows.extend(get_mailbox_scan_log(user_id, limit=1000))
+    merged = manual_rows + _dedupe_mailbox_rows(mailbox_rows)
+    merged.sort(key=lambda r: (_row_epoch(r), int(r.get("id") or 0)), reverse=True)
     if limit is None:
         return merged
     return merged[:max(0, int(limit))]
@@ -879,7 +1100,7 @@ def get_scan_history(limit=50, user_id=None):
     """Fetches scan history with tenant isolation. If user_id is provided, filters by user."""
     if not user_id:
         return []
-    return execute_sql("""
+    rows = execute_sql("""
         SELECT h.*, COUNT(t.id) as threat_count
         FROM scan_history h
         LEFT JOIN threat_indicators t ON h.id = t.scan_id
@@ -887,7 +1108,11 @@ def get_scan_history(limit=50, user_id=None):
         GROUP BY h.id
         ORDER BY h.scan_date DESC
         LIMIT ?
-    """, (user_id, limit), fetchall=True)
+    """, (user_id, limit), fetchall=True) or []
+    for row in rows:
+        row["scan_date"] = normalize_timestamp(row.get("scan_date"))
+        row["message_date"] = normalize_timestamp(row.get("message_date"))
+    return rows
 
 def clear_scan_history(user_id=None):
     """Purge scan records and threat indicators. Scoped to user_id if provided."""
@@ -909,6 +1134,8 @@ def get_scan_details(scan_id, user_id=None):
     
     indicators = execute_sql("SELECT * FROM threat_indicators WHERE scan_id = ?", (scan_id,), fetchall=True)
     result = dict(scan)
+    result["scan_date"] = normalize_timestamp(result.get("scan_date"))
+    result["message_date"] = normalize_timestamp(result.get("message_date"))
     # Normalize stored indicators to the shape the verdict view renders.
     result["indicators"] = [{
         "rule_id": ind.get("rule_id"),

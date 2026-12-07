@@ -20,6 +20,8 @@ class ParsedEmail:
         self.recipient = ""
         self.subject = ""
         self.date = ""
+        self.external_message_id = ""
+        self.message_id = ""
         self.body_text = ""
         self.body_html = ""
         self.headers = {}
@@ -110,6 +112,7 @@ def parse_eml_bytes(eml_bytes: bytes) -> ParsedEmail:
     parsed.headers = {k: str(v)[:2000] for k, v in list(msg.items())[:100]}
     parsed.subject = str(msg.get("Subject", ""))[:500].strip()
     parsed.date = str(msg.get("Date", "")).strip()
+    parsed.message_id = str(msg.get("Message-ID", "")).strip().strip("<>").lower()
 
     # Sender parsing
     raw_from = str(msg.get("From", ""))
