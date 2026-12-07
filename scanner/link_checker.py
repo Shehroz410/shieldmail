@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from config import Config
 from database import get_reported_domains
 from scanner.header_rules import is_official_brand_domain
-from scanner.unshortener import unshorten_url
+from scanner.unshortener import unshorten_url, is_non_web_url
 
 DANGEROUS_EXTENSIONS_CRITICAL = {
     ".exe", ".scr", ".bat", ".cmd", ".vbs", ".js", ".hta", ".ps1", ".jar", ".iso", ".msi", ".pif", ".wsf", ".apk"
@@ -150,13 +150,14 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
     inspected_links = []
     inspected_attachments = []
     reported_ssrf_findings = set()
+    item_risks = []
 
     # Get local & global blacklisted domains
     reported_db = get_reported_domains(user_id=user_id)
     blacklisted_set = {b["domain"].lower(): b["reason"] for b in reported_db}
 
     # Gather URLs
-    raw_urls = [item["url"] for item in parsed_email.urls if item.get("url")]
+    raw_urls = [item["url"] for item in parsed_email.urls if item.get("url") and not is_non_web_url(item["url"])]
 
     # 1. Google Safe Browsing check if API key exists
     gsb_results = {}
@@ -174,11 +175,30 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
         link_risk = 0
         link_reasons = []
         is_hidden_mismatch = False
+        link_status = "clean"
+
+        # Non-web links (tel:, mailto:, cid:, #anchors) are normal in email
+        # footers. Never fetch or score them — and never call them "clean".
+        if is_non_web_url(url):
+            scheme = url.split(":", 1)[0].lower() if ":" in url else "relative"
+            inspected_links.append({
+                "url": url,
+                "final_url": None,
+                "domain": "",
+                "anchor_text": anchor_text,
+                "is_hidden_mismatch": False,
+                "was_shortened": False,
+                "status": "non_web",
+                "risk_score": 0,
+                "reasons": [f"Non-web link ({scheme}:) — not fetched or scored"],
+            })
+            continue
 
         # Unshorten link with SSRF protection (follow redirects safely)
         unshorten_res = unshorten_url(url)
         final_url = unshorten_res["resolved_url"]
         final_domain = extract_domain_from_url(final_url)
+        resolution_status = unshorten_res.get("resolution_status", "")
         
         if unshorten_res["ssrf_blocked"]:
             link_risk += 100
@@ -195,9 +215,45 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
                 reported_ssrf_findings.add(ssrf_reason)
             link_reasons.append("SSRF Protection Alert: Internal IP target blocked")
 
-        if unshorten_res["was_shortened"] and not unshorten_res["ssrf_blocked"]:
+        if unshorten_res["ssrf_blocked"]:
+            link_status = "ssrf_blocked"
+        elif resolution_status == "resolved":
             link_reasons.append(f"Redirect expanded: {domain} -> {final_domain}")
             domain = final_domain
+        elif resolution_status == "unresolved":
+            # A shortener we could not expand is suspicious, never "clean".
+            link_status = "unresolved_shortener"
+            link_risk += 45
+            indicators.append({
+                "rule_id": "RULE-URL-SHORTENER-16",
+                "type": "Unresolved Shortened Link",
+                "description": f"Shortened link '{url}' could not be expanded, so its real destination is unknown. Treat it as suspicious and do not click it.",
+                "severity": "High",
+                "weight": 20
+            })
+            link_reasons.append("Shortened link destination could not be verified — treat as suspicious")
+        elif resolution_status == "dns_unverified":
+            link_status = "unverified"
+            link_risk += 20
+            indicators.append({
+                "rule_id": "RULE-LINK-UNVERIFIED-17",
+                "type": "Link Destination Unverified",
+                "description": f"Link domain '{domain}' could not be resolved, so the destination could not be verified.",
+                "severity": "Low",
+                "weight": 10
+            })
+            link_reasons.append("Destination domain could not be resolved or verified")
+        elif resolution_status in ("invalid", "unsupported"):
+            link_status = "unverified"
+            link_risk += 30
+            indicators.append({
+                "rule_id": "RULE-LINK-UNVERIFIED-17",
+                "type": "Malformed Link",
+                "description": f"Link '{url}' is malformed or uses a refused scheme and could not be verified.",
+                "severity": "Medium",
+                "weight": 15
+            })
+            link_reasons.append("Malformed or refused link — destination not verified")
 
         # A. Hidden Link Mismatch
         anchor_lower = anchor_text.lower().strip()
@@ -310,10 +366,15 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
         else:
             link_reasons.append("Official verified brand destination")
 
-        penalties += link_risk
+        item_risks.append(link_risk)
+        if link_status == "clean" and link_risk >= 40:
+            link_status = "flagged"
+        elif link_status == "clean" and link_risk > 0:
+            link_status = "suspicious"
         inspected_links.append({
             "url": url,
-            "final_url": final_url if final_url != url else None,
+            "status": link_status,
+            "final_url": final_url if (resolution_status == "resolved" and final_url != url) else None,
             "domain": domain,
             "anchor_text": anchor_text,
             "is_hidden_mismatch": is_hidden_mismatch,
@@ -376,7 +437,7 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
             })
             reasons.append(f"High-risk compressed container or macro file {ext}")
 
-        penalties += att_risk
+        item_risks.append(att_risk)
         inspected_attachments.append({
             "filename": filename,
             "extension": ext,
@@ -386,6 +447,11 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
             "reasons": reasons
         })
 
+    # Aggregate by worst item plus a small increment per extra risky item,
+    # so one bad link and five bad links do not score identically.
+    risky = sorted([r for r in item_risks if r > 0], reverse=True)
+    if risky:
+        penalties = risky[0] + 10 * (len(risky) - 1)
     final_link_score = min(100, penalties)
 
     return {

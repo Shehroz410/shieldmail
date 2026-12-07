@@ -1,5 +1,5 @@
 import re
-from database import get_reported_domains
+from database import get_reported_domains, find_allowlist_match
 
 # High-value target brand domains to protect against typosquatting & homoglyph attacks
 KNOWN_BRANDS = {
@@ -21,7 +21,8 @@ KNOWN_BRANDS = {
     "dhl": "dhl.com",
     "fedex": "fedex.com",
     "binance": "binance.com",
-    "spotify": "spotify.com"
+    "spotify": "spotify.com",
+    "nayapay": "nayapay.com"
 }
 
 # Whitelist of legitimate registered secondary domains and mail relays used officially by major brands
@@ -39,15 +40,15 @@ LEGITIMATE_BRAND_DOMAINS = {
         "paypal.com", "paypal-communication.com", "paypal.co.uk", "paypal.de", "paypal.ca"
     },
     "microsoft": {
-        "microsoft.com", "office.com", "office365.com", "microsoftsupport.com",
-        "live.com", "outlook.com", "onedrive.com", "sharepoint.com", "azure.com", "teams.microsoft.com"
+        "microsoft.com", "office.com", "office365.com",
+        "onedrive.com", "sharepoint.com", "azure.com", "teams.microsoft.com"
     },
     "google": {
         "google.com", "googlemail.com", "accounts.google.com", "youtube.com",
-        "notifications.google.com", "cloud.google.com", "gmail.com"
+        "notifications.google.com", "cloud.google.com"
     },
     "apple": {
-        "apple.com", "email.apple.com", "icloud.com", "id.apple.com", "appleid.apple.com"
+        "apple.com", "email.apple.com", "id.apple.com", "appleid.apple.com"
     },
     "spotify": {
         "spotify.com", "news.spotify.com", "spotifymail.com"
@@ -63,6 +64,27 @@ LEGITIMATE_BRAND_DOMAINS = {
     },
     "ubl": {
         "ubl.com.pk"
+    },
+    "nayapay": {
+        "nayapay.com"
+    },
+    "binance": {
+        "binance.com"
+    },
+    "chase": {
+        "chase.com", "jpmorganchase.com"
+    },
+    "wellsfargo": {
+        "wellsfargo.com"
+    },
+    "bankofamerica": {
+        "bankofamerica.com"
+    },
+    "dhl": {
+        "dhl.com"
+    },
+    "fedex": {
+        "fedex.com"
     }
 }
 
@@ -85,6 +107,8 @@ def is_official_brand_domain(domain: str) -> tuple[bool, str]:
     if not domain:
         return False, ""
     clean = domain.lower().split(":")[0].strip()
+    if clean in FREE_MAIL_PROVIDERS:
+        return False, ""
     for brand, domains in LEGITIMATE_BRAND_DOMAINS.items():
         for d in domains:
             if clean == d or clean.endswith("." + d):
@@ -341,9 +365,10 @@ def analyze_headers(parsed_email, user_id=None) -> dict:
     received_spf = raw_headers.get("Received-SPF", "") or raw_headers.get("received-spf", "")
     dkim_sig = raw_headers.get("DKIM-Signature", "") or raw_headers.get("dkim-signature", "")
 
-    spf_status = "Not Found"
-    dkim_status = "Not Found"
-    dmarc_status = "Not Found"
+    # Missing authentication is reported as NOT PROVIDED — never as passed.
+    spf_status = "NOT PROVIDED"
+    dkim_status = "NOT PROVIDED"
+    dmarc_status = "NOT PROVIDED"
 
     if auth_results or received_spf or dkim_sig:
         combined_auth = f"{auth_results} {received_spf}".lower()
@@ -385,8 +410,33 @@ def analyze_headers(parsed_email, user_id=None) -> dict:
                 "severity": "Critical"
             })
 
+    # Missing auth on a real message (headers present) is a small, consistent
+    # penalty. Pasted text has no headers to judge, so it stays neutral.
+    auth_failed = "FAIL" in (spf_status, dkim_status, dmarc_status)
+    if raw_headers and not auth_failed:
+        missing = [name for name, st in (("SPF", spf_status), ("DKIM", dkim_status), ("DMARC", dmarc_status))
+                   if st in ("NOT PROVIDED", "NONE")]
+        if len(missing) == 3:
+            technical_penalties += 10
+            indicators.append({
+                "type": "Email Authentication Not Provided",
+                "description": "No SPF, DKIM or DMARC result was provided for this message, so sender authentication could not be verified.",
+                "severity": "Low"
+            })
+        elif missing and not (spf_status == "PASS" and dkim_status == "PASS"):
+            technical_penalties += 5
+
+    # Trusted-sender allowlist (per-user). Blacklist/spoofing still wins, and a
+    # failed authentication result cancels the trust.
+    allowlist_match = None
+    try:
+        allowlist_match = find_allowlist_match(user_id, sender_addr, sender_domain)
+    except Exception:
+        allowlist_match = None
+    is_allowlisted = bool(allowlist_match) and not auth_failed and not is_spoofed
+
     final_tech_score = min(100, technical_penalties)
-    if is_official_sender and not is_spoofed:
+    if (is_official_sender or is_allowlisted) and not is_spoofed and not auth_failed:
         final_tech_score = 0
     elif not indicators and (spf_status == "PASS" or dkim_status == "PASS"):
         final_tech_score = max(0, final_tech_score - 10)
@@ -397,7 +447,13 @@ def analyze_headers(parsed_email, user_id=None) -> dict:
         "is_spoofed": is_spoofed,
         "is_official_brand": is_official_sender,
         "official_brand_name": official_brand_name,
+        "is_allowlisted": is_allowlisted,
+        "allowlist_entry": (allowlist_match or {}).get("entry") if is_allowlisted else None,
+        "auth_failed": auth_failed,
         "spf_status": spf_status,
         "dkim_status": dkim_status,
-        "dmarc_status": dmarc_status
+        "dmarc_status": dmarc_status,
+        "spf": {"status": spf_status},
+        "dkim": {"status": dkim_status},
+        "dmarc": {"status": dmarc_status},
     }

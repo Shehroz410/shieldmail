@@ -117,7 +117,16 @@ def fallback_nlp_analyzer(subject: str, body: str, sender_context: dict = None) 
     # 3. Authority / Brand Impersonation
     auth_matches = [p for p in AUTHORITY_PATTERNS if re.search(p, combined)]
     authority_score = 0
-    if not is_official and auth_matches:
+    # Sender-display impersonation is authority spoofing even when the body
+    # never repeats the brand name.
+    display_name = (sender_context or {}).get("sender_display_name", "").lower()
+    impersonating = bool((sender_context or {}).get("is_spoofed")) or (
+        not is_official and any(re.search(p, display_name) for p in AUTHORITY_PATTERNS)
+    )
+    if impersonating and not is_official:
+        authority_score = 85
+        authority_analysis = "Sender identity impersonates a brand/authority it is not authenticated for."
+    elif not is_official and auth_matches:
         authority_score = min(100, len(auth_matches) * 35)
         authority_analysis = f"Unauthenticated entity invoking corporate/financial authority keywords ({', '.join(auth_matches[:3])})."
     elif is_official:
@@ -129,6 +138,10 @@ def fallback_nlp_analyzer(subject: str, body: str, sender_context: dict = None) 
     # 4. Credential / Financial Extraction
     cred_matches = [p for p in CREDENTIAL_MONEY_PATTERNS if re.search(p, combined)]
     credential_score = min(100, len(cred_matches) * 30)
+    if is_official and credential_score > 0:
+        # Routine billing/payment words in authenticated brand mail are not
+        # credential harvesting; keep the vector consistent with the verdict.
+        credential_score = min(30, credential_score // 2)
     credential_analysis = "No credential, password, or direct financial transaction requests."
     if credential_score >= 60:
         credential_analysis = f"Direct solicitation of sensitive credentials or wire funds ({', '.join(cred_matches[:3])})."

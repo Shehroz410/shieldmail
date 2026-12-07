@@ -1,4 +1,3 @@
-import re
 import socket
 import ipaddress
 import urllib.parse
@@ -29,6 +28,28 @@ KNOWN_SHORTENERS = {
     "cutt.ly", "rebrand.ly", "shorturl.at", "tiny.cc", "rb.gy", "v.gd", "qr.ae"
 }
 
+# Schemes that appear in normal email footers/markup and are never fetched.
+# They have no hostname, so they must never go through SSRF URL validation
+# (that misclassified tel:/mailto: footer links in real bank alerts as
+# "SSRF Attack / Private Metadata Probe").
+NON_WEB_SCHEMES = {"tel", "mailto", "sms", "cid", "data", "javascript", "about", "blob"}
+
+def url_scheme(url: str) -> str:
+    """Lowercase scheme of a URL; '' for relative links and #anchors."""
+    if not url:
+        return ""
+    return urllib.parse.urlparse(url.strip()).scheme.lower()
+
+def is_non_web_url(url: str) -> bool:
+    """True for tel:/mailto:/cid:/data:/#anchor/relative links we never fetch."""
+    if not url:
+        return True
+    stripped = url.strip()
+    if stripped.startswith("#") or stripped.startswith("/"):
+        return True
+    scheme = url_scheme(stripped)
+    return scheme in NON_WEB_SCHEMES or scheme == ""
+
 def is_safe_ip(ip_str: str) -> bool:
     """Verifies that an IP is globally routable and NOT internal/private/loopback/cloud metadata."""
     try:
@@ -42,118 +63,155 @@ def is_safe_ip(ip_str: str) -> bool:
     except Exception:
         return False
 
-def is_safe_hostname_or_url(target_url: str) -> tuple[bool, str]:
+def validate_url_target(target_url: str) -> dict:
     """
-    Resolves hostname to IP addresses and checks each against SSRF blocklists.
-    Returns (is_safe, error_or_resolved_ip).
+    Classify an http/https URL target for SSRF safety.
+
+    Returns dict with category one of:
+      ok              - public host, safe to fetch
+      private_ip      - literal/resolved private, loopback or metadata IP (SSRF)
+      dns_failure     - hostname did not resolve (unknown, NOT an SSRF attack)
+      invalid         - malformed http(s) URL / no hostname
+      non_web         - tel:/mailto:/etc, never fetched
+      unsupported     - scheme we refuse to fetch (file:, ftp:, ...)
     """
+    if is_non_web_url(target_url):
+        return {"safe": False, "category": "non_web", "reason": "Non-web link; not fetched."}
+    parsed = urllib.parse.urlparse(target_url.strip())
+    if parsed.scheme.lower() not in ("http", "https"):
+        return {"safe": False, "category": "unsupported",
+                "reason": f"Unsupported URL scheme '{parsed.scheme}' refused."}
+    hostname = parsed.hostname
+    if not hostname:
+        return {"safe": False, "category": "invalid", "reason": "Malformed URL: no hostname."}
+
+    # Literal IP hosts are checked directly against the blocklist.
     try:
-        parsed = urllib.parse.urlparse(target_url)
-        hostname = parsed.hostname
-        if not hostname:
-            return False, "Invalid URL: No hostname"
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        if not is_safe_ip(hostname):
+            return {"safe": False, "category": "private_ip",
+                    "reason": f"SSRF Protection Blocked: Hostname is private/loopback/metadata IP ({hostname})"}
+        return {"safe": True, "category": "ok", "reason": hostname}
 
-        # A domain name is not an IP address; only apply the IP blocklist to literal IPs.
-        try:
-            ipaddress.ip_address(hostname)
-        except ValueError:
-            pass
-        else:
-            if not is_safe_ip(hostname):
-                return False, f"SSRF Protection Blocked: Hostname is private/loopback/metadata IP ({hostname})"
-
-        # Resolve hostname via DNS
+    try:
         addr_info = socket.getaddrinfo(hostname, None)
-        if not addr_info:
-            return False, f"DNS resolution failed for {hostname}"
-
-        resolved_ips = []
-        for item in addr_info:
-            ip = item[4][0]
-            resolved_ips.append(ip)
-            if not is_safe_ip(ip):
-                return False, f"SSRF Protection Blocked: Host '{hostname}' resolved to internal/private IP '{ip}'"
-
-        return True, resolved_ips[0] if resolved_ips else "OK"
     except Exception as e:
-        return False, f"DNS validation error: {str(e)}"
+        return {"safe": False, "category": "dns_failure",
+                "reason": f"DNS resolution failed for {hostname}: {e}"}
+    if not addr_info:
+        return {"safe": False, "category": "dns_failure",
+                "reason": f"DNS resolution failed for {hostname}"}
+
+    resolved_ips = []
+    for item in addr_info:
+        ip = item[4][0]
+        resolved_ips.append(ip)
+        if not is_safe_ip(ip):
+            return {"safe": False, "category": "private_ip",
+                    "reason": f"SSRF Protection Blocked: Host '{hostname}' resolved to internal/private IP '{ip}'"}
+    return {"safe": True, "category": "ok", "reason": resolved_ips[0] if resolved_ips else "OK"}
+
+def is_safe_hostname_or_url(target_url: str) -> tuple[bool, str]:
+    """Back-compat wrapper: (is_safe_to_fetch, reason)."""
+    result = validate_url_target(target_url)
+    return result["safe"], result["reason"]
+
+def _result(url, resolved_url, was_shortened, hops, status, ssrf_blocked=False, block_reason=None, warning=None):
+    return {
+        "original_url": url,
+        "resolved_url": resolved_url,
+        "was_shortened": was_shortened,
+        "resolved": status == "resolved",
+        "resolution_status": status,  # resolved|unresolved|not_shortened|non_web|ssrf_blocked|dns_unverified|invalid|unsupported
+        "destination_verified": status in ("resolved", "not_shortened"),
+        "non_web": status == "non_web",
+        "hops": hops,
+        "ssrf_blocked": ssrf_blocked,
+        "block_reason": block_reason,
+        "warning": warning,
+    }
 
 def unshorten_url(url: str, max_redirects: int = 4) -> dict:
     """
-    Follows HTTP redirect chains for shortened or redirecting URLs
-    with strict SSRF defense. Never fetches private/internal networks.
-    Returns dict with resolved_url, hops, was_shortened, and ssrf_blocked.
+    Follows HTTP redirect chains for shortened URLs with strict SSRF defense.
+    Never fetches private/internal networks or non-web schemes.
+
+    A known shortener whose destination cannot be confirmed (network error,
+    non-redirect response, redirect loop, still on a shortener host after
+    max_redirects) returns resolution_status='unresolved' — callers must not
+    label it clean.
     """
-    current_url = url
-    hops = []
-    was_shortened = False
-    
-    parsed = urllib.parse.urlparse(url)
+    if is_non_web_url(url):
+        return _result(url, url, False, [], "non_web")
+
+    parsed = urllib.parse.urlparse(url.strip())
     hostname = (parsed.hostname or "").lower()
-    
     was_shortened = hostname in KNOWN_SHORTENERS
 
     if not was_shortened:
-        is_safe, reason = is_safe_hostname_or_url(current_url)
-        if not is_safe:
-            return {
-                "original_url": url,
-                "resolved_url": current_url,
-                "was_shortened": False,
-                "hops": [],
-                "ssrf_blocked": True,
-                "block_reason": reason,
-            }
-        return {
-            "original_url": url,
-            "resolved_url": current_url,
-            "was_shortened": False,
-            "hops": [],
-            "ssrf_blocked": False,
-            "block_reason": None,
-        }
+        check = validate_url_target(url)
+        if check["category"] == "private_ip":
+            return _result(url, url, False, [], "ssrf_blocked",
+                           ssrf_blocked=True, block_reason=check["reason"])
+        if check["category"] == "dns_failure":
+            # Unknown destination, but not evidence of an SSRF attack.
+            return _result(url, url, False, [], "dns_unverified", warning=check["reason"])
+        if check["category"] in ("invalid", "unsupported"):
+            return _result(url, url, False, [], check["category"], warning=check["reason"])
+        return _result(url, url, False, [], "not_shortened")
 
+    current_url = url
+    hops = []
     session = requests.Session()
     session.headers.update({
         "User-Agent": "ShieldMail-Security-Resolver/2.0 (+https://shieldmail.ai/security)"
     })
 
     for _ in range(max_redirects):
-        # 1. SSRF Safety Check before making any outbound request
-        is_safe, reason = is_safe_hostname_or_url(current_url)
-        if not is_safe:
-            return {
-                "original_url": url,
-                "resolved_url": current_url,
-                "was_shortened": was_shortened,
-                "hops": hops,
-                "ssrf_blocked": True,
-                "block_reason": reason
-            }
+        check = validate_url_target(current_url)
+        if check["category"] == "private_ip":
+            return _result(url, current_url, True, hops, "ssrf_blocked",
+                           ssrf_blocked=True, block_reason=check["reason"])
+        if check["category"] != "ok":
+            return _result(url, current_url, True, hops, "unresolved", warning=check["reason"])
 
         hops.append(current_url)
         try:
-            # Send HEAD request to avoid downloading heavy payloads
             resp = session.head(current_url, allow_redirects=False, timeout=3)
-            if resp.status_code in [301, 302, 303, 307, 308] and "Location" in resp.headers:
-                next_loc = resp.headers["Location"]
-                # Handle relative redirect locations
-                next_url = urllib.parse.urljoin(current_url, next_loc)
-                if next_url == current_url:
-                    break
-                current_url = next_url
-                was_shortened = True
-            else:
-                break
-        except Exception:
-            # If HEAD fails or is rejected, break out safely
-            break
+            if resp.status_code in (405, 501):
+                resp = session.get(current_url, allow_redirects=False, timeout=3, stream=True)
+                resp.close()
+        except Exception as e:
+            return _result(url, current_url, True, hops, "unresolved",
+                           warning=f"Shortened link could not be expanded: {e}")
 
-    return {
-        "original_url": url,
-        "resolved_url": current_url,
-        "was_shortened": was_shortened,
-        "hops": hops,
-        "ssrf_blocked": False,
-        "block_reason": None
-    }
+        if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("Location"):
+            next_url = urllib.parse.urljoin(current_url, resp.headers["Location"])
+            if next_url == current_url:
+                break
+            if is_non_web_url(next_url) or url_scheme(next_url) not in ("http", "https"):
+                return _result(url, current_url, True, hops, "unresolved",
+                               warning="Shortened link redirects to a non-web destination.")
+            current_url = next_url
+            next_host = (urllib.parse.urlparse(current_url).hostname or "").lower()
+            if next_host not in KNOWN_SHORTENERS:
+                # Confirm the destination itself is not an SSRF target before
+                # reporting it as the resolved destination.
+                dest_check = validate_url_target(current_url)
+                if dest_check["category"] == "private_ip":
+                    return _result(url, current_url, True, hops, "ssrf_blocked",
+                                   ssrf_blocked=True, block_reason=dest_check["reason"])
+                if dest_check["category"] != "ok":
+                    return _result(url, current_url, True, hops, "unresolved",
+                                   warning=dest_check["reason"])
+                return _result(url, current_url, True, hops, "resolved")
+            # Redirected to another shortener: keep following.
+            continue
+        # Non-redirect response from a shortener: destination unconfirmed.
+        break
+
+    return _result(url, current_url, True, hops, "unresolved",
+                   warning="Shortened link destination could not be verified.")

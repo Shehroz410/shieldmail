@@ -271,6 +271,20 @@ def init_db():
     )
     """)
 
+    # 7. Trusted Sender Allowlist (per-user; mirrors personal blacklist)
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS trusted_senders (
+        id {id_type},
+        user_id INTEGER NOT NULL,
+        entry TEXT NOT NULL,
+        entry_type TEXT DEFAULT 'domain',
+        reason TEXT DEFAULT 'Trusted sender',
+        created_at {timestamp_type},
+        UNIQUE(user_id, entry),
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+    """)
+
     # Schema migrations for backward compatibility
     add_col = "ADD COLUMN IF NOT EXISTS" if is_pg else "ADD COLUMN"
     migrations = [
@@ -294,6 +308,12 @@ def init_db():
         ("scan_history", f"ALTER TABLE scan_history {add_col} ai_score REAL DEFAULT 0"),
         ("scan_history", f"ALTER TABLE scan_history {add_col} override_applied INTEGER DEFAULT 0"),
         ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} deep_scanned INTEGER DEFAULT 0"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} action TEXT"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} ai_summary TEXT"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} ai_analysis_json TEXT"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} action TEXT"),
+        ("threat_indicators", f"ALTER TABLE threat_indicators {add_col} rule_id TEXT"),
+        ("threat_indicators", f"ALTER TABLE threat_indicators {add_col} weight INTEGER DEFAULT 0"),
     ]
     for table, query in migrations:
         try:
@@ -540,7 +560,7 @@ def get_mailbox_messages(user_id: int, limit: int = 50) -> list:
         return []
     rows = execute_sql("""
         SELECT external_message_id, provider, sender, reply_to, subject, message_date,
-               risk_score, verdict, badges_json, links_count, attachments_json, deep_scanned, synced_at
+               risk_score, verdict, badges_json, links_count, attachments_json, deep_scanned, action, synced_at
         FROM mailbox_messages
         WHERE user_id = ?
         ORDER BY synced_at DESC, id DESC
@@ -569,6 +589,7 @@ def get_mailbox_messages(user_id: int, limit: int = 50) -> list:
             "links_count": int(r.get("links_count") or 0),
             "attachments": attachments,
             "deep_scanned": bool(r.get("deep_scanned")),
+            "action": r.get("action"),
         })
     return result
 
@@ -589,14 +610,43 @@ def get_unscanned_mailbox_message_ids(user_id: int, external_message_ids: list, 
     """, (user_id, *message_ids, limit), fetchall=True)
     return [row["external_message_id"] for row in rows or []]
 
-def update_mailbox_message_risk(user_id: int, external_message_id: str, risk_score: float, verdict: str):
+def update_mailbox_message_risk(user_id: int, external_message_id: str, risk_score: float, verdict: str, action: str = None):
     if not user_id or not external_message_id:
         return
+    if action is None:
+        action = default_action_for_score(risk_score)
     execute_sql("""
         UPDATE mailbox_messages
-        SET risk_score = ?, verdict = ?, deep_scanned = 1
+        SET risk_score = ?, verdict = ?, deep_scanned = 1, action = ?
         WHERE user_id = ? AND external_message_id = ?
-    """, (float(risk_score or 0), verdict, user_id, external_message_id))
+    """, (float(risk_score or 0), verdict, action, user_id, external_message_id))
+
+def default_action_for_score(risk_score) -> str:
+    """Truthful action label: mailbox access is read-only, mail is never moved."""
+    try:
+        score = float(risk_score or 0)
+    except (TypeError, ValueError):
+        score = 0
+    if score >= 70:
+        return "Flagged high risk (not moved — read-only mailbox)"
+    if score >= 31:
+        return "Flagged for review"
+    return "Allowed"
+
+def flag_mailbox_messages(user_id: int, external_message_ids: list, action: str) -> int:
+    """Record a flag action on synced messages. Does not move real mail."""
+    if not user_id or not external_message_ids:
+        return 0
+    count = 0
+    for ext_id in external_message_ids:
+        existing = execute_sql(
+            "SELECT id FROM mailbox_messages WHERE user_id = ? AND external_message_id = ?",
+            (user_id, ext_id), fetchone=True,
+        )
+        if existing:
+            execute_sql("UPDATE mailbox_messages SET action = ? WHERE id = ?", (action, existing["id"]))
+            count += 1
+    return count
 
 def clear_user_mailbox_messages(user_id: int):
     if not user_id:
@@ -619,34 +669,47 @@ def delete_user_mailbox(mailbox_id: int, user_id: int) -> bool:
 
 # ----------------- Scan History & Audit Log (Tenant-Isolated, Zero Body Storage) -----------------
 
-def save_scan_result(sender, subject, risk_score, verdict, input_type, technical_score, link_score, ai_score, indicators, override_applied=False, user_id=None):
+def save_scan_result(sender, subject, risk_score, verdict, input_type, technical_score, link_score, ai_score, indicators, override_applied=False, user_id=None, ai_summary=None, ai_analysis=None, action=None):
     """
     Saves scan metadata and threat indicators adhering to Zero Body Storage policy.
-    Raw email text is NOT saved.
+    Raw email text is NOT saved. The AI rationale/signals ARE saved so reopening
+    a stored verdict shows the original explanation, not a regenerated one.
     """
     sender_domain = ""
     if "@" in sender:
         sender_domain = sender.split("@")[-1].strip().strip(">").strip()
+    if action is None:
+        action = default_action_for_score(risk_score)
+    ai_analysis_json = None
+    if ai_analysis is not None:
+        try:
+            ai_analysis_json = json.dumps(ai_analysis)
+        except (TypeError, ValueError):
+            ai_analysis_json = None
 
     scan_id = execute_sql("""
         INSERT INTO scan_history (
             user_id, sender, sender_domain, subject, final_risk_score,
-            verdict, input_type, technical_score, link_score, ai_score, override_applied
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            verdict, input_type, technical_score, link_score, ai_score, override_applied,
+            ai_summary, ai_analysis_json, action
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         user_id, sender, sender_domain, subject, risk_score,
-        verdict, input_type, technical_score, link_score, ai_score, 1 if override_applied else 0
+        verdict, input_type, technical_score, link_score, ai_score, 1 if override_applied else 0,
+        ai_summary, ai_analysis_json, action
     ), return_lastrowid=True)
 
     for ind in indicators:
         execute_sql("""
-            INSERT INTO threat_indicators (scan_id, indicator_type, description, severity)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO threat_indicators (scan_id, indicator_type, description, severity, rule_id, weight)
+            VALUES (?, ?, ?, ?, ?, ?)
         """, (
             scan_id,
             ind.get("type", "General Threat"),
             ind.get("description", ""),
-            ind.get("severity", "Medium")
+            ind.get("severity", "Medium"),
+            ind.get("rule_id"),
+            int(ind.get("weight") or 0),
         ))
 
     return scan_id
@@ -685,7 +748,33 @@ def get_scan_details(scan_id, user_id=None):
     
     indicators = execute_sql("SELECT * FROM threat_indicators WHERE scan_id = ?", (scan_id,), fetchall=True)
     result = dict(scan)
-    result["indicators"] = indicators
+    # Normalize stored indicators to the shape the verdict view renders.
+    result["indicators"] = [{
+        "rule_id": ind.get("rule_id"),
+        "type": ind.get("indicator_type"),
+        "description": ind.get("description"),
+        "severity": ind.get("severity"),
+        "weight": ind.get("weight") or 0,
+    } for ind in (indicators or [])]
+    # Restore the original AI rationale/signals captured at scan time.
+    ai_analysis = {}
+    if result.get("ai_analysis_json"):
+        try:
+            ai_analysis = json.loads(result["ai_analysis_json"]) or {}
+        except (TypeError, ValueError):
+            ai_analysis = {}
+    result["ai_analysis"] = ai_analysis
+    result["ai_summary"] = result.get("ai_summary") or ai_analysis.get("summary_verdict")
+    result["key_warnings"] = ai_analysis.get("key_warning_points", [])
+    result["scores"] = {
+        "technical": result.get("technical_score") or 0,
+        "technical_weight": "40%",
+        "link_attachment": result.get("link_score") or 0,
+        "link_weight": "30%",
+        "ai_intent": result.get("ai_score") or 0,
+        "ai_weight": "30%",
+    }
+    result["action"] = result.get("action") or default_action_for_score(result.get("final_risk_score"))
     return result
 
 # ----------------- Threat Feeds (Global Feed vs Personal Blacklist) -----------------
@@ -731,3 +820,65 @@ def add_reported_domain(domain, reason, risk_level="High", is_global=False, user
 def delete_reported_domain(domain_id, user_id=None):
     if user_id:
         execute_sql("DELETE FROM reported_domains WHERE id = ? AND user_id = ? AND is_global = 0", (domain_id, user_id))
+
+# ----------------- Trusted Sender Allowlist (per-user) -----------------
+
+def _normalize_allowlist_entry(entry: str) -> tuple[str, str]:
+    """Returns (normalized_entry, entry_type) where type is 'email' or 'domain'."""
+    clean = (entry or "").strip().lower().strip("<>").strip()
+    if clean.startswith("@"):
+        clean = clean[1:]
+    if "@" in clean:
+        return clean, "email"
+    clean = clean.removeprefix("www.")
+    return clean, "domain"
+
+def get_user_allowlist(user_id: int = None):
+    if not user_id:
+        return []
+    return execute_sql(
+        "SELECT * FROM trusted_senders WHERE user_id = ? ORDER BY created_at DESC",
+        (user_id,), fetchall=True,
+    ) or []
+
+def add_allowlist_entry(user_id: int, entry: str, reason: str = "Trusted sender"):
+    if not user_id or not entry or not entry.strip():
+        return None
+    clean, entry_type = _normalize_allowlist_entry(entry)
+    if not clean or "." not in clean:
+        return None
+    existing = execute_sql(
+        "SELECT id FROM trusted_senders WHERE user_id = ? AND entry = ?",
+        (user_id, clean), fetchone=True,
+    )
+    if existing:
+        execute_sql(
+            "UPDATE trusted_senders SET reason = ?, entry_type = ? WHERE id = ?",
+            (reason, entry_type, existing["id"]),
+        )
+        return existing["id"]
+    return execute_sql(
+        "INSERT INTO trusted_senders (user_id, entry, entry_type, reason) VALUES (?, ?, ?, ?)",
+        (user_id, clean, entry_type, reason), return_lastrowid=True,
+    )
+
+def delete_allowlist_entry(entry_id, user_id=None):
+    if user_id:
+        execute_sql("DELETE FROM trusted_senders WHERE id = ? AND user_id = ?", (entry_id, user_id))
+
+def find_allowlist_match(user_id, sender_address: str = "", sender_domain: str = ""):
+    """Return the matching allowlist row for a sender, or None."""
+    if not user_id:
+        return None
+    addr = (sender_address or "").strip().lower()
+    domain = (sender_domain or "").strip().lower()
+    if not domain and "@" in addr:
+        domain = addr.split("@")[-1]
+    for row in get_user_allowlist(user_id):
+        entry = (row.get("entry") or "").lower()
+        if row.get("entry_type") == "email":
+            if addr and addr == entry:
+                return row
+        elif domain and (domain == entry or domain.endswith("." + entry)):
+            return row
+    return None

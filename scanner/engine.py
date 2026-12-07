@@ -1,6 +1,7 @@
 from scanner.header_rules import analyze_headers
 from scanner.link_checker import analyze_links_and_attachments
 from scanner.ai_analyzer import analyze_with_gemini
+from scanner.content_rules import analyze_content
 from scanner.sanitization import create_safe_preview
 from database import save_scan_result
 
@@ -24,54 +25,47 @@ def assign_rule_id_and_weight(ind: dict, idx: int) -> dict:
     itype = ind_copy.get("type", "").lower()
     
     if not ind_copy.get("rule_id"):
+        # Order matters: "Reply-To Mismatch" must not fall into link-mismatch.
         if "ssrf" in itype:
-            ind_copy["rule_id"] = "RULE-SSRF-01"
-            ind_copy["weight"] = 35
-        elif "hidden link" in itype or "mismatch" in itype:
-            ind_copy["rule_id"] = "RULE-LINK-MISMATCH-02"
-            ind_copy["weight"] = 30
-        elif "safe browsing" in itype:
-            ind_copy["rule_id"] = "RULE-GSB-INTEL-03"
-            ind_copy["weight"] = 35
-        elif "blacklist" in itype:
-            ind_copy["rule_id"] = "RULE-BLACKLIST-04"
-            ind_copy["weight"] = 30
-        elif "raw ip" in itype:
-            ind_copy["rule_id"] = "RULE-RAW-IP-05"
-            ind_copy["weight"] = 20
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-SSRF-01", 35
+        elif "reply-to" in itype or "reply to" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-HDR-REPLYTO-14", 30
         elif "quishing" in itype or "qr" in itype:
-            ind_copy["rule_id"] = "RULE-QUISHING-QR-06"
-            ind_copy["weight"] = 35
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-QUISHING-QR-06", 35
+        elif "bec" in itype or "wire-transfer" in itype or "wire transfer" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-BEC-WIRE-18", 35
+        elif "unresolved shortened" in itype or "shortened link" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-URL-SHORTENER-16", 20
+        elif "unverified" in itype or "malformed link" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-LINK-UNVERIFIED-17", 10
+        elif "hidden link" in itype or "link mismatch" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-LINK-MISMATCH-02", 30
+        elif "safe browsing" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-GSB-INTEL-03", 35
+        elif "blacklist" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-BLACKLIST-04", 30
+        elif "raw ip" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-RAW-IP-05", 20
         elif "executable" in itype or "critical dangerous" in itype:
-            ind_copy["rule_id"] = "RULE-ATTACH-CRITICAL-07"
-            ind_copy["weight"] = 35
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-ATTACH-CRITICAL-07", 35
         elif "archive" in itype or "macro" in itype:
-            ind_copy["rule_id"] = "RULE-ATTACH-HIGH-08"
-            ind_copy["weight"] = 25
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-ATTACH-HIGH-08", 25
         elif "prompt injection" in itype:
-            ind_copy["rule_id"] = "RULE-AI-INJECTION-09"
-            ind_copy["weight"] = 40
-        elif "spoof" in itype or "lookalike" in itype:
-            ind_copy["rule_id"] = "RULE-HDR-SPOOF-10"
-            ind_copy["weight"] = 35
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-AI-INJECTION-09", 40
+        elif "authentication not provided" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-AUTH-MISSING-19", 10
         elif "spf" in itype:
-            ind_copy["rule_id"] = "RULE-AUTH-SPF-11"
-            ind_copy["weight"] = 20
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-AUTH-SPF-11", 20
         elif "dkim" in itype:
-            ind_copy["rule_id"] = "RULE-AUTH-DKIM-12"
-            ind_copy["weight"] = 20
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-AUTH-DKIM-12", 20
         elif "dmarc" in itype:
-            ind_copy["rule_id"] = "RULE-AUTH-DMARC-13"
-            ind_copy["weight"] = 30
-        elif "reply-to" in itype:
-            ind_copy["rule_id"] = "RULE-HDR-REPLYTO-14"
-            ind_copy["weight"] = 25
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-AUTH-DMARC-13", 30
+        elif "impersonation" in itype or "spoof" in itype or "lookalike" in itype:
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-HDR-SPOOF-10", 35
         elif "tld" in itype:
-            ind_copy["rule_id"] = "RULE-SUSP-TLD-15"
-            ind_copy["weight"] = 15
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-SUSP-TLD-15", 15
         else:
-            ind_copy["rule_id"] = f"RULE-GENERIC-{idx+1:02d}"
-            ind_copy["weight"] = 15
+            ind_copy["rule_id"], ind_copy["weight"] = f"RULE-GENERIC-{idx+1:02d}", 15
 
     if not ind_copy.get("severity"):
         ind_copy["severity"] = "Medium"
@@ -96,6 +90,7 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
         "sender_display_name": parsed_email.sender_display_name,
         "sender_domain": parsed_email.sender_domain,
         "is_official_brand": header_results.get("is_official_brand", False),
+        "is_spoofed": header_results.get("is_spoofed", False),
         "official_brand_name": header_results.get("official_brand_name", ""),
         "spf_status": header_results.get("spf_status", "None"),
         "dkim_status": header_results.get("dkim_status", "None"),
@@ -104,58 +99,29 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
     ai_results = analyze_with_gemini(parsed_email.subject, parsed_email.body_text, sender_context)
     ai_score = float(ai_results.get("ai_risk_score", 0.0))
 
-    # Step 5: Weighted Calculation
-    # Technical (40%) + Link/Attachment (30%) + AI NLP (30%)
-    weighted_score = (tech_score * 0.40) + (link_score * 0.30) + (ai_score * 0.30)
-    raw_final_score = round(min(100.0, weighted_score), 1)
+    # Deterministic content signals (QR-payment language, BEC wire requests).
+    content_results = analyze_content(parsed_email.subject, parsed_email.body_text, parsed_email.attachments)
+    if content_results["score"] > ai_score:
+        ai_score = float(content_results["score"])
+    ai_results["content_signals"] = {
+        "qr_language_detected": content_results["qr_language_detected"],
+        "bec_language_detected": content_results["bec_language_detected"],
+        "quishing_suspected": content_results["quishing_suspected"],
+    }
 
-    # Trust Credit for Authenticated Brand Senders
+    # Align AI intent vectors with deterministic rule findings so the verdict
+    # never shows e.g. "Authority Spoofing 0%" next to an impersonation finding.
+    if header_results.get("is_spoofed") and float(ai_results.get("authority_score") or 0) < 50:
+        ai_results["authority_score"] = 75
+        ai_results["authority_analysis"] = "Rule engine confirmed sender impersonation/spoofing."
+
     is_official_brand = header_results.get("is_official_brand", False)
-    if is_official_brand and not header_results.get("is_spoofed") and not link_results.get("malicious_links_found") and not link_results.get("dangerous_attachments_found") and not ai_results.get("prompt_injection_detected"):
-        raw_final_score = min(12.0, raw_final_score)
+    is_allowlisted = header_results.get("is_allowlisted", False)
+    trusted_sender = bool(is_official_brand or is_allowlisted)
 
-    # Security Guard: Deterministic Rule-Based Override Lock
-    # AI can NEVER downgrade a confirmed high-risk indicator (Spoofing, Malicious Links, Quishing, Dangerous Executable, Blacklisted Domain, or Prompt Injection)
-    override_applied = False
-    override_reasons = []
-
-    if header_results.get("is_spoofed"):
-        override_applied = True
-        override_reasons.append("Sender Domain Spoofing / Impersonation detected by Rule-Based Engine.")
-
-    if link_results.get("malicious_links_found"):
-        override_applied = True
-        override_reasons.append("Hidden link mismatch or blacklisted phishing URL detected.")
-
-    if link_results.get("dangerous_attachments_found"):
-        override_applied = True
-        override_reasons.append("Dangerous executable or macro attachment detected.")
-
-    if link_results.get("quishing_detected"):
-        override_applied = True
-        override_reasons.append("Malicious Quishing QR code identified inside image attachment.")
-
-    if ai_results.get("prompt_injection_detected"):
-        override_applied = True
-        override_reasons.append("Indirect Prompt Injection attempt identified in email body.")
-
-    final_risk_score = raw_final_score
-    if override_applied:
-        # Enforce minimum High Risk lock (>= 80%)
-        final_risk_score = max(82.0, raw_final_score)
-        final_risk_score = round(min(100.0, final_risk_score), 1)
-
-    verdict_label, verdict_color, verdict_badge = calculate_verdict(final_risk_score)
-    if is_official_brand and verdict_label == "Safe":
-        verdict_badge = "AUTHENTIC / VERIFIED BRAND"
-
-    # Consolidate all threat indicators with Glass-Box Rule IDs and weights
-    raw_indicators = []
-    for ind in header_results.get("indicators", []):
-        raw_indicators.append(ind)
-    for ind in link_results.get("indicators", []):
-        raw_indicators.append(ind)
-    
+    # Collect indicators early: the score is computed from them transparently.
+    raw_indicators = list(header_results.get("indicators", [])) + list(link_results.get("indicators", []))
+    raw_indicators.extend(content_results["indicators"])
     if ai_results.get("prompt_injection_detected"):
         raw_indicators.append({
             "rule_id": "RULE-AI-INJECTION-09",
@@ -164,14 +130,102 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
             "severity": "Critical",
             "weight": 40
         })
+    # Safe-severity notes (authenticated brand identity) are not threats.
+    all_indicators = [assign_rule_id_and_weight(ind, i) for i, ind in enumerate(raw_indicators)
+                      if ind.get("severity") != "Safe"]
 
-    all_indicators = [assign_rule_id_and_weight(ind, i) for i, ind in enumerate(raw_indicators)]
+    # Step 5: Transparent score = max(weighted dimensions, signal score,
+    # graduated override floor). No fixed score: different evidence gives
+    # different results, and every component is returned in score_breakdown.
+    weighted_score = (tech_score * 0.40) + (link_score * 0.30) + (ai_score * 0.30)
+
+    def _signal_group(ind):
+        rid = ind.get("rule_id", "")
+        if rid.startswith("RULE-AUTH"):
+            return "auth"
+        if rid in ("RULE-HDR-SPOOF-10",):
+            return "spoof"
+        if rid == "RULE-HDR-REPLYTO-14":
+            return "reply_to"
+        if rid.startswith("RULE-QUISHING"):
+            return "quishing"
+        if rid.startswith("RULE-BEC"):
+            return "bec"
+        if rid.startswith("RULE-ATTACH"):
+            return "attachment"
+        if rid.startswith("RULE-BLACKLIST"):
+            return "blacklist"
+        if rid == "RULE-AI-INJECTION-09":
+            return "injection"
+        return "link"
+
+    group_weights = {}
+    for ind in all_indicators:
+        group = _signal_group(ind)
+        group_weights[group] = max(group_weights.get(group, 0), int(ind.get("weight") or 0))
+    signal_score = min(95.0, round(0.6 * sum(group_weights.values()), 1))
+
+    # Confirmed-critical categories raise a graduated floor (AI can never
+    # downgrade them), scaled by how many independent categories fired.
+    override_categories = []
+    if header_results.get("is_spoofed"):
+        override_categories.append("Sender spoofing / impersonation")
+    if link_results.get("malicious_links_found"):
+        override_categories.append("Malicious link (hidden mismatch, blacklist, Safe Browsing or SSRF target)")
+    if link_results.get("dangerous_attachments_found"):
+        override_categories.append("Dangerous attachment")
+    if link_results.get("quishing_detected"):
+        override_categories.append("Decoded QR code in image attachment")
+    if ai_results.get("prompt_injection_detected"):
+        override_categories.append("Prompt injection")
+    override_applied = bool(override_categories)
+    override_reasons = list(override_categories)
+    override_floor = 0.0
+    if override_applied:
+        override_floor = min(95.0, 68.0 + 4.0 * len(override_categories) + weighted_score * 0.10)
+
+    raw_final_score = round(min(100.0, max(weighted_score, signal_score, override_floor)), 1)
+
+    # Trust credit: authenticated brand / user-allowlisted sender with no
+    # confirmed malicious payload scores low. A malicious link, dangerous
+    # attachment or prompt injection cancels the trust.
+    hard_threat = bool(
+        link_results.get("malicious_links_found")
+        or link_results.get("dangerous_attachments_found")
+        or link_results.get("quishing_detected")
+        or ai_results.get("prompt_injection_detected")
+    )
+    trust_applied = bool(trusted_sender and not header_results.get("is_spoofed")
+                         and not header_results.get("auth_failed") and not hard_threat)
+    final_risk_score = raw_final_score
+    if trust_applied:
+        final_risk_score = round(min(12.0, raw_final_score), 1)
+        override_applied = False
+        override_reasons = []
+
+    score_breakdown = {
+        "weighted_score": round(weighted_score, 1),
+        "signal_score": signal_score,
+        "signal_groups": group_weights,
+        "override_floor": round(override_floor, 1),
+        "override_categories": override_categories,
+        "trust_credit_applied": trust_applied,
+        "formula": "max(weighted 40/30/30, 0.6 x grouped signal weights, graduated critical floor)",
+    }
+
+    verdict_label, verdict_color, verdict_badge = calculate_verdict(final_risk_score)
+    if is_official_brand and verdict_label == "Safe":
+        verdict_badge = "AUTHENTIC / VERIFIED BRAND"
+    elif is_allowlisted and verdict_label == "Safe":
+        verdict_badge = "TRUSTED SENDER (ALLOWLIST)"
 
     # Prepare bullet points depending on verdict (Safe vs Threat)
     if verdict_label == "Safe":
         brand_title = header_results.get("official_brand_name", "").title()
         findings_heading = "SECURITY VERIFICATION FINDINGS (SAFE & AUTHENTIC)"
         findings_points = []
+        if is_allowlisted:
+            findings_points.append(f"Trusted Sender: '{header_results.get('allowlist_entry')}' is on your personal allowlist.")
         if is_official_brand:
             findings_points.append(f"Verified Authentic Sender: Originates from legitimate {brand_title} registered infrastructure ({parsed_email.sender_domain}).")
         else:
@@ -206,6 +260,17 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
     # Generate Defanged & Sanitized Safe Preview (Zero-Body-Storage in database)
     safe_preview = create_safe_preview(parsed_email)
 
+    # Truthful action: mailbox access is read-only, so mail is flagged,
+    # never moved/quarantined by ShieldMail.
+    if is_allowlisted and verdict_label == "Safe":
+        action = "Allowed (trusted sender allowlist)"
+    elif final_risk_score >= 70:
+        action = "Flagged high risk (not moved — read-only mailbox)"
+    elif final_risk_score >= 31:
+        action = "Flagged for review"
+    else:
+        action = "Allowed"
+
     # Save to Database (Zero Body Storage - only metadata!)
     scan_id = None
     if save_to_db:
@@ -220,7 +285,10 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
             ai_score=ai_score,
             indicators=all_indicators,
             override_applied=override_applied,
-            user_id=user_id
+            user_id=user_id,
+            ai_summary=ai_results.get("summary_verdict"),
+            ai_analysis=ai_results,
+            action=action
         )
 
     return {
@@ -235,6 +303,10 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
         "verdict_badge": verdict_badge,
         "override_applied": override_applied,
         "override_reasons": override_reasons,
+        "score_breakdown": score_breakdown,
+        "content_analysis": content_results,
+        "action": action,
+        "is_allowlisted": is_allowlisted,
         "scores": {
             "technical": tech_score,
             "technical_weight": "40%",
@@ -247,9 +319,9 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
         "attachments": link_results.get("attachments", []),
         "ai_summary": ai_results.get("summary_verdict") or findings_heading,
         "key_warnings": ai_results.get("key_warning_points", []) or findings_points,
-        "spf_status": header_results.get("spf", {}).get("status", "NOT PROVIDED"),
-        "dkim_status": header_results.get("dkim", {}).get("status", "NOT PROVIDED"),
-        "dmarc_status": header_results.get("dmarc", {}).get("status", "NOT CONFIGURED"),
+        "spf_status": header_results.get("spf_status", "NOT PROVIDED"),
+        "dkim_status": header_results.get("dkim_status", "NOT PROVIDED"),
+        "dmarc_status": header_results.get("dmarc_status", "NOT PROVIDED"),
         "header_analysis": header_results,
         "link_analysis": link_results,
         "ai_analysis": ai_results,

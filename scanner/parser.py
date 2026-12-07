@@ -5,7 +5,7 @@ from email.utils import parseaddr
 from bs4 import BeautifulSoup
 
 class ParsedEmail:
-    def __init__(self):
+    def __init__(self, **kwargs):
         self.sender_display_name = ""
         self.sender_address = ""
         self.sender_domain = ""
@@ -18,15 +18,25 @@ class ParsedEmail:
         self.body_text = ""
         self.body_html = ""
         self.headers = {}
-        self.urls = []         # list of dicts: {'url': ..., 'anchor_text': ..., 'is_hidden_mismatch': ...}
-        self.attachments = []  # list of dicts: {'filename': ..., 'size': ..., 'content_type': ..., 'is_dangerous': ...}
+        self.urls = []         # list of dicts: {'url': ..., 'anchor_text': ...}
+        self.attachments = []  # list of dicts: {'filename': ..., 'size': ..., 'content_type': ..., 'content': bytes}
         self.raw_eml = ""
         self.input_type = "direct"
+        # Allow keyword construction (used by the Microsoft Graph fetcher).
+        for key, value in kwargs.items():
+            if hasattr(self, key):
+                setattr(self, key, value)
 
 def extract_urls_from_text(text: str) -> list:
-    """Extract standalone URLs from plain text."""
-    url_pattern = r'https?://[^\s<>"\'{}|\\^`]+'
-    return list(set(re.findall(url_pattern, text)))
+    """Extract standalone URLs from plain text, including bare www./shortener links."""
+    found = []
+    for match in re.findall(r'https?://[^\s<>"\'{}|\\^`]+', text):
+        found.append(match.rstrip(".,);]"))
+    for match in re.findall(r'\b(?:www\.|bit\.ly/|tinyurl\.com/|t\.co/)[^\s<>"\'{}|\\^`]+', text):
+        url = "https://" + match.rstrip(".,);]")
+        if url not in found:
+            found.append(url)
+    return found
 
 def parse_direct_input(sender: str, subject: str, body: str, reply_to: str = "", attachments_names: list = None) -> ParsedEmail:
     """Parse direct copy-pasted email input."""
@@ -124,13 +134,17 @@ def parse_eml_bytes(eml_bytes: bytes) -> ParsedEmail:
             content_disposition = str(part.get("Content-Disposition", ""))
             filename = part.get_filename()
 
-            # Attachments
-            if "attachment" in content_disposition.lower() or filename:
+            # Attachments (including inline images, which can carry QR codes)
+            is_inline_image = content_type.startswith("image/") and "inline" in content_disposition.lower()
+            if "attachment" in content_disposition.lower() or filename or is_inline_image:
                 payload = part.get_payload(decode=True) or b""
                 parsed.attachments.append({
-                    "filename": filename or "unnamed_attachment",
+                    "filename": filename or "inline-image.png",
                     "size": len(payload),
-                    "content_type": content_type
+                    "content_type": content_type,
+                    # Cap retained bytes; content is used for in-memory checks
+                    # only and is never persisted (zero-body storage).
+                    "content": payload if len(payload) <= 2_000_000 else b"",
                 })
             elif content_type == "text/plain":
                 payload = part.get_payload(decode=True)
