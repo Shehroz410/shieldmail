@@ -2150,7 +2150,14 @@
           </div>
         `;
 
-        if (!indicators.length) {
+        const riskScore = Math.round(r.final_risk_score || 0);
+        const hasStrongSignal = indicators.some(ind => ['Critical','High','Medium'].includes(ind.severity || 'Medium'));
+        if (!indicators.length && riskScore >= 31) {
+          // Legacy/cached record: score survived, original signals
+          // did not. Say so honestly instead of claiming the email
+          // passed checks at 75% High Risk.
+          container.innerHTML = topBar + `<div class="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 text-xs space-y-1"><p class="font-semibold">Stored explanation incomplete (${riskScore}% ${escapeHtml(r.verdict || '')}).</p><p>This older record kept its score and sub-scores but not its original named signals. Rescan the email from the inbox to refresh the full signal-by-signal explanation with current rules. Until then, treat the verdict above as the result — do not click links or send payment based on this record alone.</p></div>`;
+        } else if (!indicators.length) {
           const spfVal = String(r.spf_status || (r.header_analysis && r.header_analysis.spf && r.header_analysis.spf.status) || 'NOT PROVIDED').toLowerCase();
           const dkimVal = String(r.dkim_status || (r.header_analysis && r.header_analysis.dkim && r.header_analysis.dkim.status) || 'NOT PROVIDED').toLowerCase();
           const hasAuthEvidence = (spfVal === 'pass' || spfVal === 'fail' || spfVal === 'softfail') && (dkimVal === 'pass' || dkimVal === 'fail');
@@ -2159,7 +2166,10 @@
             : 'No suspicious indicators detected in the supplied content. Cryptographic authentication (SPF/DKIM) was not provided and remains unverified.';
           container.innerHTML = topBar + `<div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 shrink-0" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> <span>${escapeHtml(msg)}</span></div>`;
         } else {
-          container.innerHTML = topBar + `<div class="space-y-2">` + indicators.map(ind => {
+          const consistencyNotice = (riskScore >= 70 && !hasStrongSignal)
+            ? `<div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 text-xs mb-2">This ${riskScore}% verdict came from the combined sub-scores above; the stored signals below are informational only. Rescan the email for the full current explanation.</div>`
+            : '';
+          container.innerHTML = topBar + consistencyNotice + `<div class="space-y-2">` + indicators.map(ind => {
             const sev = ind.severity || 'Medium';
             let sevCls = 'bg-blue-500/15 text-blue-600 dark:text-blue-400';
             if (sev === 'Critical') sevCls = 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
@@ -2262,7 +2272,7 @@
       } else if (tab === 'headers') {
         const spf = r.spf_status || (r.header_analysis && r.header_analysis.spf && r.header_analysis.spf.status) || 'NOT PROVIDED';
         const dkim = r.dkim_status || (r.header_analysis && r.header_analysis.dkim && r.header_analysis.dkim.status) || 'NOT PROVIDED';
-        const dmarc = r.dmarc_status || (r.header_analysis && r.header_analysis.dmarc && r.header_analysis.dmarc.status) || 'NOT CONFIGURED';
+        const dmarc = r.dmarc_status || (r.header_analysis && r.header_analysis.dmarc && r.header_analysis.dmarc.status) || 'NOT PROVIDED';
         const authColor = (val) => {
           const v = String(val || '').toLowerCase();
           if (v === 'pass') return 'text-emerald-500';
@@ -2418,6 +2428,9 @@
       renderResult(Object.assign({}, row, {
         scan_id: row.server_scan_id == null ? row.id : row.server_scan_id,
         indicators: row.indicators || [],
+        spf_status: row.spf_status || 'NOT PROVIDED',
+        dkim_status: row.dkim_status || 'NOT PROVIDED',
+        dmarc_status: row.dmarc_status || 'NOT PROVIDED',
         ai_summary: row.ai_summary || (row.source === 'mailbox'
           ? 'Deep scan from connected mailbox.' : ''),
         scores: {

@@ -93,6 +93,60 @@ FREE_MAIL_PROVIDERS = {
     "mail.com", "protonmail.com", "yandex.com", "zoho.com", "icloud.com"
 }
 
+# Universities whose programmes are routinely marketed/delivered by
+# established course platforms. A display name like "Johns Hopkins
+# University" sending from learn.mygreatlearning.com is normal partner
+# marketing, not impersonation — unlike a bank brand from a random
+# domain. Content/link checks still apply in full, so a platform-domain
+# message asking for passwords/payment/OTP is caught downstream.
+EDUCATION_BRANDS = {
+    "johns hopkins": "jhu.edu",
+    "harvard university": "harvard.edu",
+    "stanford university": "stanford.edu",
+    "yale university": "yale.edu",
+    "princeton university": "princeton.edu",
+    "columbia university": "columbia.edu",
+    "university of oxford": "ox.ac.uk",
+    "university of cambridge": "cam.ac.uk",
+    "imperial college": "imperial.ac.uk",
+    "london school of economics": "lse.ac.uk",
+    "massachusetts institute of technology": "mit.edu",
+}
+
+LEARNING_PLATFORM_DOMAINS = {
+    "mygreatlearning.com", "greatlearning.in", "coursera.org",
+    "edx.org", "udemy.com", "simplilearn.com", "upgrad.com",
+    "emeritus.org", "getsmarter.com", "futurelearn.com",
+    "pluralsight.com", "datacamp.com", "codecademy.com",
+    "khanacademy.org", "skillsoft.com",
+}
+
+# Two-label public suffixes where the registrable domain is three labels.
+_TWO_LABEL_SUFFIXES = {
+    "co.uk", "ac.uk", "org.uk", "com.pk", "org.pk", "edu.pk",
+    "co.in", "ac.in", "com.au", "co.nz", "com.br", "co.za",
+}
+
+
+def registrable_domain(domain: str) -> str:
+    """Registrable (eTLD+1) domain: learn.mygreatlearning.com and
+    mygreatlearning.com are the same sender organisation; mail
+    platforms routinely send from one subdomain and take replies on
+    another (or the parent)."""
+    clean = (domain or "").lower().split(":")[0].strip().strip(".")
+    labels = [p for p in clean.split(".") if p]
+    if len(labels) <= 2:
+        return clean
+    if ".".join(labels[-2:]) in _TWO_LABEL_SUFFIXES:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
+
+def is_learning_platform_domain(domain: str) -> bool:
+    clean = (domain or "").lower().split(":")[0].strip()
+    return any(clean == d or clean.endswith("." + d)
+               for d in LEARNING_PLATFORM_DOMAINS)
+
 # Common Cyrillic & Greek homoglyphs mimicking Latin letters
 HOMOGLYPH_MAP = {
     '\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c',
@@ -299,6 +353,8 @@ def analyze_headers(parsed_email, user_id=None, enable_homoglyph_check: bool = T
     indicators = []
     technical_penalties = 0
     is_spoofed = False
+    education_platform = False
+    institution_brand = ""
 
     display_name = parsed_email.sender_display_name
     sender_addr = parsed_email.sender_address
@@ -335,6 +391,43 @@ def analyze_headers(parsed_email, user_id=None, enable_homoglyph_check: bool = T
 
     if display_name:
         display_lower = display_name.lower()
+        # Institution name via an established course platform (or the
+        # institution's own domain) is legitimate partner marketing.
+        # The same name from free webmail is impersonation; from an
+        # unrelated domain it is a moderate, named mismatch — content
+        # and link checks decide whether it is actually a scam.
+        for edu_brand, edu_dom in EDUCATION_BRANDS.items():
+            if edu_brand in display_lower:
+                institution_brand = edu_brand
+                if sender_domain == edu_dom or sender_domain.endswith("." + edu_dom):
+                    indicators.append({
+                        "type": "Authenticated Brand Identity",
+                        "description": f"Verified official sender domain for {display_name} ({sender_domain}).",
+                        "severity": "Safe"
+                    })
+                elif is_learning_platform_domain(sender_domain):
+                    education_platform = True
+                    indicators.append({
+                        "type": "Course Platform Sender",
+                        "description": f"'{display_name}' programme mail sent via established learning platform domain '{sender_domain}'. Universities commonly deliver and market programmes through platform partners, so the platform domain alone is not impersonation.",
+                        "severity": "Safe"
+                    })
+                elif sender_domain in FREE_MAIL_PROVIDERS:
+                    is_spoofed = True
+                    technical_penalties += 60
+                    indicators.append({
+                        "type": "Sender Impersonation (Bahroop)",
+                        "description": f"Display Name claims to be '{display_name}', but sender is using a free public webmail address ({sender_addr}) instead of {edu_dom}!",
+                        "severity": "Critical"
+                    })
+                else:
+                    technical_penalties += 35
+                    indicators.append({
+                        "type": "Institution Name / Sender Domain Mismatch",
+                        "description": f"Display Name claims to be '{display_name}' ({edu_dom}), but the sending domain is '{sender_domain}', which is neither the institution nor a known course platform. Verify before trusting links or payment requests.",
+                        "severity": "High"
+                    })
+                break
         for brand, official_dom in KNOWN_BRANDS.items():
             if brand in display_lower:
                 is_legit, matched_brand = is_official_brand_domain(sender_domain)
@@ -374,15 +467,36 @@ def analyze_headers(parsed_email, user_id=None, enable_homoglyph_check: bool = T
                 })
                 break
 
-    # 3. Reply-To Mismatch Check
-    if reply_to_addr and reply_to_domain:
-        if reply_to_domain != sender_domain:
-            technical_penalties += 70
-            is_spoofed = True
+    # 3. Reply-To Mismatch Check.
+    # A different Reply-To domain alone is NOT proof of spoofing:
+    # mailing/course platforms routinely send from a subdomain
+    # (learn.mygreatlearning.com) and take replies on the parent or a
+    # partner domain. Treating every difference as confirmed spoofing
+    # pushed legitimate platform marketing to High Risk via the
+    # override floor. Calibrate by relationship:
+    #  - same registrable domain: normal, no signal;
+    #  - replies rerouted to free webmail from an organisational
+    #    sender: strong BEC-style signal;
+    #  - unrelated domain: moderate named signal, no spoof override
+    #    (lookalike/blacklisted Reply-To domains are caught below).
+    if reply_to_addr and reply_to_domain and sender_domain:
+        if registrable_domain(reply_to_domain) == registrable_domain(sender_domain):
+            pass
+        elif reply_to_domain in FREE_MAIL_PROVIDERS and sender_domain not in FREE_MAIL_PROVIDERS:
+            technical_penalties += 45
             indicators.append({
                 "type": "Reply-To Mismatch",
-                "description": f"Reply redirection detected: Email sent from '{sender_addr}', but responses are silently rerouted to '{reply_to_addr}'!",
-                "severity": "Critical"
+                "description": f"Reply redirection detected: Email sent from '{sender_addr}', but responses are rerouted to a free webmail address '{reply_to_addr}'. Legitimate organisations rarely take replies on public webmail.",
+                "severity": "High",
+                "weight": 30,
+            })
+        else:
+            technical_penalties += 25
+            indicators.append({
+                "type": "Reply-To Domain Differs",
+                "description": f"Replies go to '{reply_to_addr}', a different domain from the sender '{sender_addr}'. Mailing and course platforms often do this legitimately, so this alone is not proof of spoofing — but verify before sending money or credentials in a reply.",
+                "severity": "Medium",
+                "weight": 15,
             })
 
     # 4. Lookalike & Homoglyph Domains (Typosquatting Check)
@@ -400,6 +514,7 @@ def analyze_headers(parsed_email, user_id=None, enable_homoglyph_check: bool = T
         rt_lookalike = check_lookalike_domain(reply_to_domain, enable_homoglyph_check=enable_homoglyph_check)
         if rt_lookalike:
             technical_penalties += 85
+            is_spoofed = True
             indicators.append({
                 "type": "Lookalike Reply-To Domain",
                 "description": f"Reply-To domain '{reply_to_domain}' is a typosquatting imitation of {rt_lookalike['target_brand']}.",
@@ -457,21 +572,25 @@ def analyze_headers(parsed_email, user_id=None, enable_homoglyph_check: bool = T
                 "severity": "Critical"
             })
 
-    # Missing auth on a real message (headers present) is a small, consistent
-    # penalty. Pasted text has no headers to judge, so it stays neutral.
+    # Missing authentication is UNKNOWN, not failure. Snippet-only
+    # scans (Outlook bodyPreview, pasted text) carry no auth headers
+    # at all, and even full messages can arrive without results in
+    # the supplied copy. It is named as a zero-weight informational
+    # signal so the explanation stays honest, but it never adds
+    # penalty points or pushes a verdict up by itself. Only an
+    # actual FAIL result (above) is penalised.
     auth_failed = "FAIL" in (spf_status, dkim_status, dmarc_status)
-    if raw_headers and not auth_failed:
+    if not auth_failed:
         missing = [name for name, st in (("SPF", spf_status), ("DKIM", dkim_status), ("DMARC", dmarc_status))
                    if st in ("NOT PROVIDED", "NONE")]
         if len(missing) == 3:
-            technical_penalties += 10
             indicators.append({
+                "rule_id": "RULE-AUTH-MISSING-19",
                 "type": "Email Authentication Not Provided",
-                "description": "No SPF, DKIM or DMARC result was provided for this message, so sender authentication could not be verified.",
-                "severity": "Low"
+                "description": "No SPF, DKIM or DMARC result was provided for this message (common in snippet-only scans), so sender authentication is unknown — not failed. This alone does not make the email risky.",
+                "severity": "Low",
+                "weight": 0
             })
-        elif missing and not (spf_status == "PASS" and dkim_status == "PASS"):
-            technical_penalties += 5
 
     # Trusted-sender allowlist (per-user). Blacklist/spoofing still wins, and a
     # failed authentication result cancels the trust.
@@ -492,6 +611,8 @@ def analyze_headers(parsed_email, user_id=None, enable_homoglyph_check: bool = T
         "score": final_tech_score,
         "indicators": indicators,
         "is_spoofed": is_spoofed,
+        "education_platform": education_platform,
+        "institution_brand": institution_brand,
         "is_official_brand": is_official_sender,
         "official_brand_name": official_brand_name,
         "is_allowlisted": is_allowlisted,

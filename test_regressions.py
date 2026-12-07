@@ -1660,5 +1660,216 @@ class ScamCheckerTests(unittest.TestCase):
                 browser.close()
 
 
+class CoursePlatformFalsePositiveTests(unittest.TestCase):
+    """2026-12-07 live finding: Johns Hopkins University course
+    marketing from learn.mygreatlearning.com showed 75% High Risk
+    with Glass-Box Signals (0), Header 70 / Links 0 / AI 15.
+
+    Root causes: any Reply-To domain != exact sender domain was
+    confirmed spoofing (+70, override floor ~75) even for the same
+    registrable domain, and history/cache rows kept score/sub-scores
+    while dropping named indicators.
+    """
+
+    BODY = (
+        "Explore the AI Engineering programme from Johns Hopkins "
+        "University, delivered with Great Learning. Learn machine "
+        "learning, deep learning and generative AI with expert "
+        "faculty and hands-on projects. View the curriculum and "
+        "upcoming cohort dates: "
+        "https://www.mygreatlearning.com/ai-engineering "
+        "No prior application fee. Talk to our admissions team to "
+        "learn more.")
+
+    @classmethod
+    def setUpClass(cls):
+        database.init_db()
+        cls.client = app.test_client()
+
+    def make_user(self):
+        return database.create_user(
+            email=f"course-{uuid.uuid4().hex}@example.test",
+            auth_provider="test")
+
+    def drop_user(self, user_id):
+        database.clear_scan_history(user_id=user_id)
+        database.execute_sql(
+            "DELETE FROM mailbox_messages WHERE user_id = ?", (user_id,))
+        database.execute_sql("DELETE FROM users WHERE id = ?", (user_id,))
+
+    def legit_parsed(self, reply_to="admissions@mygreatlearning.com",
+                     headers=None):
+        parsed = parse_direct_input(
+            "Johns Hopkins University "
+            "<programs@learn.mygreatlearning.com>",
+            "AI Engineering Programme | Johns Hopkins University",
+            self.BODY, reply_to=reply_to)
+        parsed.headers = {"From": "x"} if headers is None else headers
+        return parsed
+
+    def test_legit_course_platform_marketing_not_high_risk(self):
+        # Exact live shape: university display name, platform
+        # subdomain sender, Reply-To on the parent domain, marketing
+        # content, clean links, no auth headers supplied.
+        result = scan(self.legit_parsed())
+        self.assertLessEqual(result["final_risk_score"], 30)
+        self.assertEqual(result["verdict"], "Safe")
+        self.assertFalse(result["override_applied"])
+        self.assertEqual(result["spf_status"], "NOT PROVIDED")
+        # Missing auth is unknown (zero weight), never a failure.
+        auth = [i for i in result["indicators"]
+                if i["rule_id"] == "RULE-AUTH-MISSING-19"]
+        self.assertTrue(auth)
+        self.assertEqual(auth[0]["weight"], 0)
+        self.assertFalse(any(
+            i["severity"] in ("Critical", "High")
+            for i in result["indicators"]))
+
+    def test_legit_snippet_scan_missing_auth_is_unknown(self):
+        # Snippet-only scan: no headers at all.
+        result = scan(self.legit_parsed(headers={}))
+        self.assertLessEqual(result["final_risk_score"], 30)
+        self.assertEqual(result["verdict"], "Safe")
+        self.assertEqual(result["technical_score"], 0)
+
+    def test_unrelated_reply_to_alone_not_high_risk(self):
+        result = scan(self.legit_parsed(
+            reply_to="admissions@greatlearning.example"))
+        self.assertLess(result["final_risk_score"], 70)
+        self.assertFalse(result["override_applied"])
+        named = [i for i in result["indicators"]
+                 if i["type"] == "Reply-To Domain Differs"]
+        self.assertTrue(named)
+        self.assertEqual(named[0]["severity"], "Medium")
+
+    def test_malicious_university_variant_still_high_risk(self):
+        parsed = parse_direct_input(
+            "Johns Hopkins University "
+            "<programs@learn.mygreatlearning.com>",
+            "Urgent: verify your Johns Hopkins account",
+            "Your Johns Hopkins account will be suspended. Enter "
+            "your password and pay the verification fee immediately "
+            "at https://jhu-verify.example/login and reply with "
+            "your OTP.",
+            reply_to="help@gmail.com")
+        parsed.headers = {"From": "x"}
+        result = scan(parsed)
+        self.assertGreaterEqual(result["final_risk_score"], 70)
+        self.assertEqual(result["verdict"], "High Risk / Phishing")
+        self.assertTrue(any(
+            i["severity"] in ("Critical", "High")
+            for i in result["indicators"]))
+        self.assertTrue(any(
+            "Credential" in i["type"] for i in result["indicators"]))
+
+    def test_history_row_keeps_named_signals(self):
+        user = self.make_user()
+        try:
+            result = scan(paypal_parsed(), user_id=user["id"], save=True)
+            self.assertGreaterEqual(result["final_risk_score"], 70)
+            rows = database.get_unified_scan_history(user["id"])
+            row = next(r for r in rows
+                       if r.get("scan_uid") == result["scan_uid"])
+            self.assertTrue(row["indicators"])
+            self.assertEqual(row["threat_count"], len(row["indicators"]))
+            self.assertEqual(row["verdict"], "High Risk / Phishing")
+            self.assertIn("spf_status", row)
+        finally:
+            self.drop_user(user["id"])
+
+    def test_legacy_inconsistent_row_reopens_consistently(self):
+        user = self.make_user()
+        try:
+            # Legacy shape from live: 75% / tech 70 / link 0 / ai 15,
+            # no persisted indicators, mismatched verdict label.
+            scan_id = database.execute_sql("""
+                INSERT INTO scan_history (
+                    user_id, sender, subject, final_risk_score, verdict,
+                    input_type, technical_score, link_score, ai_score)
+                VALUES (?, ?, ?, 75, 'Safe', 'mailbox_sync', 70, 0, 15)
+            """, (user["id"],
+                  "Johns Hopkins University "
+                  "<programs@learn.mygreatlearning.com>",
+                  "AI Engineering Programme"), return_lastrowid=True)
+            details = database.get_scan_details(scan_id, user_id=user["id"])
+            self.assertEqual(details["verdict"], "High Risk / Phishing")
+            self.assertTrue(details["indicators"])
+            self.assertIn("70/100", details["indicators"][0]["description"])
+            self.assertEqual(details["spf_status"], "NOT PROVIDED")
+            rows = database.get_unified_scan_history(user["id"])
+            self.assertTrue(rows[0]["indicators"])
+            self.assertEqual(rows[0]["verdict"], "High Risk / Phishing")
+        finally:
+            self.drop_user(user["id"])
+
+    def test_mailbox_row_keeps_signals_and_rescan_updates(self):
+        user = self.make_user()
+        try:
+            database.upsert_mailbox_messages(user["id"], 1, [{
+                "id": "gmail_course1",
+                "sender": "Johns Hopkins University "
+                          "<programs@learn.mygreatlearning.com>",
+                "subject": "AI Engineering Programme",
+                "risk": 75, "provider": "gmail_oauth"}])
+            database.update_mailbox_message_risk(
+                user["id"], "gmail_course1", 75, "High Risk / Phishing",
+                technical_score=70, link_score=0, ai_score=15,
+                indicators=[{"rule_id": "RULE-HDR-REPLYTO-14",
+                             "type": "Reply-To Mismatch",
+                             "description": "legacy basis",
+                             "severity": "Critical", "weight": 30}],
+                spf_status="NOT PROVIDED")
+            log = database.get_mailbox_scan_log(user["id"])
+            self.assertEqual(log[0]["technical_score"], 70)
+            self.assertTrue(log[0]["indicators"])
+            self.assertEqual(log[0]["threat_count"], 1)
+
+            # Rescan with current rules updates the same identity:
+            # legit platform mail drops to Safe, still one row.
+            parsed = self.legit_parsed()
+            parsed.input_type = "mailbox_sync"
+            parsed.external_message_id = "gmail_course1"
+            result = scan(parsed, user_id=user["id"], save=True)
+            self.assertLessEqual(result["final_risk_score"], 30)
+            database.update_mailbox_message_risk(
+                user["id"], "gmail_course1",
+                result["final_risk_score"], result["verdict"],
+                technical_score=result["technical_score"],
+                link_score=result["link_score"],
+                ai_score=result["ai_score"],
+                indicators=result["indicators"],
+                spf_status=result["spf_status"],
+                dkim_status=result["dkim_status"],
+                dmarc_status=result["dmarc_status"])
+            rows = [r for r in database.get_unified_scan_history(user["id"])
+                    if r.get("external_message_id") == "gmail_course1"]
+            self.assertEqual(len(rows), 1)
+            self.assertLessEqual(rows[0]["final_risk_score"], 30)
+            self.assertEqual(rows[0]["verdict"], "Safe")
+        finally:
+            self.drop_user(user["id"])
+
+    def test_high_risk_always_names_signals_even_if_rule_disabled(self):
+        with mocked_network():
+            result = run_full_scan(
+                paypal_parsed(), save_to_db=False,
+                preferences={"disabled_rules": [
+                    "RULE-HDR-SPOOF", "RULE-HDR-REPLYTO",
+                    "RULE-URL", "RULE-QUISHING", "RULE-BEC",
+                    "RULE-CRED", "RULE-AUTH"]})
+        self.assertGreaterEqual(result["final_risk_score"], 70)
+        self.assertTrue(any(
+            i["severity"] in ("Critical", "High", "Medium")
+            for i in result["indicators"]))
+
+    def test_frontend_never_claims_no_signals_at_high_risk(self):
+        root = Path(__file__).parent
+        html = (root / "index.html").read_text()
+        self.assertEqual(html, (root / "templates" / "index.html").read_text())
+        self.assertIn("Stored explanation incomplete", html)
+        self.assertIn("riskScore >= 31", html)
+        self.assertNotIn("'NOT CONFIGURED'", html)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -25,7 +25,8 @@ def assign_rule_id_and_weight(ind: dict, idx: int) -> dict:
     """Ensures every indicator has an explicit Glass-Box Rule ID, severity badge, and risk weight."""
     ind_copy = dict(ind)
     itype = ind_copy.get("type", "").lower()
-    
+    _preset_weight = ind_copy.get("weight")
+
     if not ind_copy.get("rule_id"):
         # Order matters: "Reply-To Mismatch" must not fall into link-mismatch.
         if "ssrf" in itype:
@@ -55,7 +56,8 @@ def assign_rule_id_and_weight(ind: dict, idx: int) -> dict:
         elif "prompt injection" in itype:
             ind_copy["rule_id"], ind_copy["weight"] = "RULE-AI-INJECTION-09", 40
         elif "authentication not provided" in itype:
-            ind_copy["rule_id"], ind_copy["weight"] = "RULE-AUTH-MISSING-19", 10
+            # Unknown auth is informational only — zero weight.
+            ind_copy["rule_id"], ind_copy["weight"] = "RULE-AUTH-MISSING-19", 0
         elif "spf" in itype:
             ind_copy["rule_id"], ind_copy["weight"] = "RULE-AUTH-SPF-11", 20
         elif "dkim" in itype:
@@ -68,6 +70,12 @@ def assign_rule_id_and_weight(ind: dict, idx: int) -> dict:
             ind_copy["rule_id"], ind_copy["weight"] = "RULE-SUSP-TLD-15", 15
         else:
             ind_copy["rule_id"], ind_copy["weight"] = f"RULE-GENERIC-{idx+1:02d}", 15
+
+    # A calibrated weight set by the producing rule wins over the
+    # generic per-rule weight (e.g. Reply-To Domain Differs = 15,
+    # free-webmail Reply-To Mismatch = 30).
+    if _preset_weight is not None:
+        ind_copy["weight"] = _preset_weight
 
     if not ind_copy.get("severity"):
         ind_copy["severity"] = "Medium"
@@ -250,6 +258,33 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
         "formula": "max(weighted 40/30/30, 0.6 x grouped signal weights, graduated critical floor)",
     }
 
+    # Consistency guarantee: a Suspicious/High Risk verdict must name
+    # its signals. Scores can come from a dimension whose indicator
+    # was filtered (user-disabled rule) or from AI intent alone;
+    # never render "75% High Risk" next to "no suspicious indicators".
+    _strong = [i for i in all_indicators
+               if i.get("severity") in ("Critical", "High", "Medium")]
+    if final_risk_score >= 70 and not _strong:
+        _reason = (override_reasons[0] if override_reasons else
+                   "AI threat-intent analysis" if ai_score >= tech_score and ai_score >= link_score else
+                   "header/sender analysis" if tech_score >= link_score else
+                   "link/attachment analysis")
+        all_indicators.append({
+            "rule_id": "RULE-CONSISTENCY-20",
+            "type": "High Risk Verdict Basis",
+            "description": f"This verdict is driven by {_reason} (Header Auth {tech_score:.0f}/100, Links & Files {link_score:.0f}/100, AI Threat Intent {ai_score:.0f}/100). Treat the message as high risk and do not click links, reply with credentials, or send payment.",
+            "severity": "High",
+            "weight": 0,
+        })
+    elif final_risk_score >= 31 and not all_indicators:
+        all_indicators.append({
+            "rule_id": "RULE-CONSISTENCY-20",
+            "type": "Suspicious Verdict Basis",
+            "description": f"This verdict is driven by the combined analysis (Header Auth {tech_score:.0f}/100, Links & Files {link_score:.0f}/100, AI Threat Intent {ai_score:.0f}/100) rather than one named rule. Verify the sender before acting.",
+            "severity": "Medium",
+            "weight": 0,
+        })
+
     verdict_label, verdict_color, verdict_badge = calculate_verdict(final_risk_score)
     if is_official_brand and verdict_label == "Safe":
         verdict_badge = "AUTHENTIC / VERIFIED BRAND"
@@ -265,6 +300,8 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
             findings_points.append(f"Trusted Sender: '{header_results.get('allowlist_entry')}' is on your personal allowlist.")
         if is_official_brand:
             findings_points.append(f"Verified Authentic Sender: Originates from legitimate {brand_title} registered infrastructure ({parsed_email.sender_domain}).")
+        elif header_results.get("education_platform"):
+            findings_points.append(f"Course Platform Sender: Institution programme mail via established learning platform ({parsed_email.sender_domain}); platform delivery alone is not impersonation, and no credential/payment request was detected.")
         elif header_results.get("spf_status") == "PASS" or header_results.get("dkim_status") == "PASS":
             findings_points.append(f"Sender Domain: {parsed_email.sender_domain or 'standard address'} passed email authentication checks.")
         else:
@@ -355,7 +392,10 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
             external_message_id=external_message_id or None,
             message_id=getattr(parsed_email, "message_id", "") or None,
             message_date=getattr(parsed_email, "date", "") or None,
-            scan_date=scan_date
+            scan_date=scan_date,
+            spf_status=header_results.get("spf_status"),
+            dkim_status=header_results.get("dkim_status"),
+            dmarc_status=header_results.get("dmarc_status")
         )
 
     _sender_display = (

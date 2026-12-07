@@ -1218,6 +1218,13 @@ def _auto_scan_unscanned_messages(user_id: int, fetched_emails: list, limit: int
                 result.get("final_risk_score", 0),
                 result.get("verdict", "Safe"),
                 action=result.get("action"),
+                technical_score=result.get("technical_score"),
+                link_score=result.get("link_score"),
+                ai_score=result.get("ai_score"),
+                indicators=result.get("indicators"),
+                spf_status=result.get("spf_status"),
+                dkim_status=result.get("dkim_status"),
+                dmarc_status=result.get("dmarc_status"),
             )
             scanned_count += 1
         except Exception:
@@ -1526,7 +1533,15 @@ def scan_inbox_item(msg_id):
     parsed.external_message_id = msg_id
     result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
                            preferences=_scan_preferences())
-    update_mailbox_message_risk(user_id, msg_id, result.get("final_risk_score", 0), result.get("verdict", "Safe"), action=result.get("action"))
+    update_mailbox_message_risk(
+        user_id, msg_id, result.get("final_risk_score", 0),
+        result.get("verdict", "Safe"), action=result.get("action"),
+        technical_score=result.get("technical_score"),
+        link_score=result.get("link_score"), ai_score=result.get("ai_score"),
+        indicators=result.get("indicators"),
+        spf_status=result.get("spf_status"),
+        dkim_status=result.get("dkim_status"),
+        dmarc_status=result.get("dmarc_status"))
     return jsonify(result)
 
 @app.route("/api/inbox/quarantine-campaign", methods=["POST"])
@@ -1588,8 +1603,18 @@ def history_detail(scan_id):
         for row in get_mailbox_scan_log(user_id, limit=200):
             if row["id"] == scan_id:
                 row = dict(row)
-                row["indicators"] = []
+                # Indicators/sub-scores/auth travel with the mailbox
+                # row; never blank them (that produced 75% High Risk
+                # with "Glass-Box Signals (0)").
                 row["ai_summary"] = "Deep scan from connected mailbox."
+                row["scores"] = {
+                    "technical": row.get("technical_score") or 0,
+                    "technical_weight": "40%",
+                    "link_attachment": row.get("link_score") or 0,
+                    "link_weight": "30%",
+                    "ai_intent": row.get("ai_score") or 0,
+                    "ai_weight": "30%",
+                }
                 return jsonify(row)
         return jsonify({"error": "Scan record not found."}), 404
     details = get_scan_details(scan_id, user_id=user_id)

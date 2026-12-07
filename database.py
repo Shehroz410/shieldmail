@@ -386,6 +386,16 @@ def init_db():
         ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} deep_scanned_at TEXT"),
         ("threat_indicators", f"ALTER TABLE threat_indicators {add_col} rule_id TEXT"),
         ("threat_indicators", f"ALTER TABLE threat_indicators {add_col} weight INTEGER DEFAULT 0"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} spf_status TEXT"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} dkim_status TEXT"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} dmarc_status TEXT"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} technical_score REAL"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} link_score REAL"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} ai_score REAL"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} indicators_json TEXT"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} spf_status TEXT"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} dkim_status TEXT"),
+        ("mailbox_messages", f"ALTER TABLE mailbox_messages {add_col} dmarc_status TEXT"),
     ]
     for table, query in migrations:
         try:
@@ -717,17 +727,41 @@ def get_unscanned_mailbox_message_ids(user_id: int, external_message_ids: list, 
     """, (user_id, *message_ids, limit), fetchall=True)
     return [row["external_message_id"] for row in rows or []]
 
-def update_mailbox_message_risk(user_id: int, external_message_id: str, risk_score: float, verdict: str, action: str = None):
+def update_mailbox_message_risk(user_id: int, external_message_id: str, risk_score: float, verdict: str, action: str = None, technical_score=None, link_score=None, ai_score=None, indicators=None, spf_status=None, dkim_status=None, dmarc_status=None):
     if not user_id or not external_message_id:
         return
     if action is None:
         action = default_action_for_score(risk_score)
+    # Persist sub-scores + named signals with the mailbox row so a
+    # synthesized Log explanation can never show a high score with
+    # zero signals when scan_history lives on another instance.
+    indicators_json = None
+    if indicators is not None:
+        try:
+            indicators_json = json.dumps([{
+                "rule_id": i.get("rule_id"), "type": i.get("type"),
+                "description": i.get("description"),
+                "severity": i.get("severity"),
+                "weight": i.get("weight") or 0,
+            } for i in indicators][:20])
+        except (TypeError, ValueError, AttributeError):
+            indicators_json = None
     execute_sql("""
         UPDATE mailbox_messages
         SET risk_score = ?, verdict = ?, deep_scanned = 1, action = ?,
+            technical_score = COALESCE(?, technical_score),
+            link_score = COALESCE(?, link_score),
+            ai_score = COALESCE(?, ai_score),
+            indicators_json = COALESCE(?, indicators_json),
+            spf_status = COALESCE(?, spf_status),
+            dkim_status = COALESCE(?, dkim_status),
+            dmarc_status = COALESCE(?, dmarc_status),
             deep_scanned_at = COALESCE(deep_scanned_at, ?)
         WHERE user_id = ? AND external_message_id = ?
-    """, (float(risk_score or 0), verdict, action, utc_now_iso(), user_id, external_message_id))
+    """, (float(risk_score or 0), consistent_verdict(verdict, risk_score),
+          action, technical_score, link_score, ai_score, indicators_json,
+          spf_status, dkim_status, dmarc_status,
+          utc_now_iso(), user_id, external_message_id))
 
 def default_action_for_score(risk_score) -> str:
     """Truthful action label: mailbox access is read-only, mail is never moved."""
@@ -777,7 +811,96 @@ def delete_user_mailbox(mailbox_id: int, user_id: int) -> bool:
 
 # ----------------- Scan History & Audit Log (Tenant-Isolated, Zero Body Storage) -----------------
 
-def save_scan_result(sender, subject, risk_score, verdict, input_type, technical_score, link_score, ai_score, indicators, override_applied=False, user_id=None, ai_summary=None, ai_analysis=None, action=None, scan_uid=None, external_message_id=None, message_id=None, message_date=None, scan_date=None):
+def consistent_verdict(verdict, risk_score) -> str:
+    """Verdict label that always matches the stored score's category.
+
+    Legacy rows can carry a label from an older scoring build that
+    disagrees with the score (e.g. 75% labelled Safe). Keep the
+    original wording when its category already matches the score;
+    otherwise relabel from the score so score, verdict and counters
+    can never contradict each other on screen.
+    """
+    try:
+        score = float(risk_score or 0)
+    except (TypeError, ValueError):
+        score = 0
+    v = str(verdict or "").strip().lower()
+    if score >= 70:
+        return verdict if ("high" in v or "phish" in v) else "High Risk / Phishing"
+    if score >= 31:
+        return verdict if ("suspicious" in v or "warning" in v) else "Suspicious / Warning"
+    return verdict if v == "safe" else "Safe"
+
+
+def legacy_consistency_indicators(row) -> list:
+    """Named signal(s) for a stored row whose original indicators
+    were never persisted (pre-fix history/cache/mailbox rows).
+
+    A High Risk row must never reopen as "no suspicious indicators":
+    name the dimension that drove the stored score and tell the user
+    a rescan refreshes the full explanation.
+    """
+    try:
+        score = float(row.get("final_risk_score", row.get("risk_score", 0)) or 0)
+    except (TypeError, ValueError):
+        score = 0
+    if score < 31:
+        return []
+    dims = [
+        ("header/sender analysis", float(row.get("technical_score") or 0)),
+        ("link/attachment analysis", float(row.get("link_score") or 0)),
+        ("AI threat-intent analysis", float(row.get("ai_score") or 0)),
+    ]
+    driver, driver_score = max(dims, key=lambda d: d[1])
+    if driver_score > 0:
+        basis = f"the stored {driver} sub-score was {driver_score:.0f}/100"
+    else:
+        basis = "the original signal details were not saved with this older record"
+    return [{
+        "rule_id": "RULE-CONSISTENCY-20",
+        "type": "Stored Verdict Basis (legacy record)",
+        "description": (
+            f"This older record scored {score:.0f}% because {basis}. "
+            "Rescan the email to refresh the full signal-by-signal "
+            "explanation with current rules."),
+        "severity": "High" if score >= 70 else "Medium",
+        "weight": 0,
+    }]
+
+
+def _attach_indicators(rows, user_id):
+    """Attach persisted threat indicators to scan_history rows.
+
+    History rows previously carried only threat_count, so the
+    browser cache (and any explanation opened from it) lost the
+    named signals while keeping score/sub-scores — a 75% High Risk
+    verdict reopened with "Glass-Box Signals (0)"."""
+    ids = [r["id"] for r in rows if r.get("source") == "scan" and r.get("id")]
+    by_scan = {}
+    if ids:
+        placeholders = ", ".join("?" for _ in ids)
+        ind_rows = execute_sql(f"""
+            SELECT scan_id, indicator_type, description, severity, rule_id, weight
+            FROM threat_indicators WHERE scan_id IN ({placeholders})
+            ORDER BY id
+        """, tuple(ids), fetchall=True) or []
+        for ind in ind_rows:
+            by_scan.setdefault(ind["scan_id"], []).append({
+                "rule_id": ind.get("rule_id"),
+                "type": ind.get("indicator_type"),
+                "description": ind.get("description"),
+                "severity": ind.get("severity"),
+                "weight": ind.get("weight") or 0,
+            })
+    for row in rows:
+        if row.get("source") == "scan":
+            row["indicators"] = by_scan.get(row["id"], [])
+            if not row["indicators"]:
+                row["indicators"] = legacy_consistency_indicators(row)
+            row["threat_count"] = len(row["indicators"])
+    return rows
+
+def save_scan_result(sender, subject, risk_score, verdict, input_type, technical_score, link_score, ai_score, indicators, override_applied=False, user_id=None, ai_summary=None, ai_analysis=None, action=None, scan_uid=None, external_message_id=None, message_id=None, message_date=None, scan_date=None, spf_status=None, dkim_status=None, dmarc_status=None):
     """
     Saves scan metadata and threat indicators adhering to Zero Body Storage policy.
     Raw email text is NOT saved. The AI rationale/signals ARE saved so reopening
@@ -825,11 +948,13 @@ def save_scan_result(sender, subject, risk_score, verdict, input_type, technical
         # First deep-scan time stands; re-syncs must not reorder the Log.
         scan_date = normalize_timestamp(existing.get("scan_date")) or scan_date
 
+    verdict = consistent_verdict(verdict, risk_score)
     values = (
         scan_date, sender, sender_domain, subject, risk_score,
         verdict, input_type, technical_score, link_score, ai_score,
         1 if override_applied else 0, ai_summary, ai_analysis_json,
         action, scan_uid, external_message_id, message_id, message_date,
+        spf_status, dkim_status, dmarc_status,
     )
     if existing:
         scan_id = existing["id"]
@@ -841,7 +966,8 @@ def save_scan_result(sender, subject, risk_score, verdict, input_type, technical
                 override_applied = ?, ai_summary = ?, ai_analysis_json = ?,
                 action = ?, scan_uid = ?, external_message_id = ?,
                 message_id = COALESCE(?, message_id),
-                message_date = COALESCE(?, message_date)
+                message_date = COALESCE(?, message_date),
+                spf_status = ?, dkim_status = ?, dmarc_status = ?
             WHERE id = ?
         """, values + (scan_id,))
         execute_sql("DELETE FROM threat_indicators WHERE scan_id = ?", (scan_id,))
@@ -851,8 +977,9 @@ def save_scan_result(sender, subject, risk_score, verdict, input_type, technical
                 user_id, scan_date, sender, sender_domain, subject, final_risk_score,
                 verdict, input_type, technical_score, link_score, ai_score, override_applied,
                 ai_summary, ai_analysis_json, action, scan_uid,
-                external_message_id, message_id, message_date
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                external_message_id, message_id, message_date,
+                spf_status, dkim_status, dmarc_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (user_id,) + values, return_lastrowid=True)
 
     for ind in indicators:
@@ -883,29 +1010,50 @@ def get_mailbox_scan_log(user_id: int, limit: int = 50) -> list:
         return []
     rows = execute_sql("""
         SELECT id, external_message_id, message_id, message_date, sender,
-               subject, risk_score, verdict, action, synced_at, deep_scanned_at
+               subject, risk_score, verdict, action, synced_at, deep_scanned_at,
+               technical_score, link_score, ai_score, indicators_json,
+               spf_status, dkim_status, dmarc_status
         FROM mailbox_messages
         WHERE user_id = ? AND deep_scanned = 1
         ORDER BY synced_at DESC, id DESC
         LIMIT ?
     """, (user_id, limit), fetchall=True) or []
-    return [{
-        "id": -int(r["id"]),
-        "scan_uid": mailbox_scan_uid(user_id, r.get("external_message_id")),
-        "external_message_id": r.get("external_message_id"),
-        "message_id": r.get("message_id"),
-        "message_date": normalize_timestamp(r.get("message_date")),
-        "sender": r.get("sender") or "Unknown",
-        "subject": r.get("subject") or "(No Subject)",
-        "final_risk_score": float(r.get("risk_score") or 0),
-        "verdict": r.get("verdict") or "Safe",
-        "action": r.get("action"),
-        "scan_date": normalize_timestamp(
-            r.get("deep_scanned_at") or r.get("synced_at")),
-        "input_type": "mailbox_sync",
-        "threat_count": 0,
-        "source": "mailbox",
-    } for r in rows]
+    result = []
+    for r in rows:
+        try:
+            indicators = json.loads(r.get("indicators_json") or "[]")
+            if not isinstance(indicators, list):
+                indicators = []
+        except (TypeError, ValueError):
+            indicators = []
+        row = {
+            "id": -int(r["id"]),
+            "scan_uid": mailbox_scan_uid(user_id, r.get("external_message_id")),
+            "external_message_id": r.get("external_message_id"),
+            "message_id": r.get("message_id"),
+            "message_date": normalize_timestamp(r.get("message_date")),
+            "sender": r.get("sender") or "Unknown",
+            "subject": r.get("subject") or "(No Subject)",
+            "final_risk_score": float(r.get("risk_score") or 0),
+            "technical_score": float(r.get("technical_score") or 0),
+            "link_score": float(r.get("link_score") or 0),
+            "ai_score": float(r.get("ai_score") or 0),
+            "spf_status": r.get("spf_status") or "NOT PROVIDED",
+            "dkim_status": r.get("dkim_status") or "NOT PROVIDED",
+            "dmarc_status": r.get("dmarc_status") or "NOT PROVIDED",
+            "action": r.get("action"),
+            "scan_date": normalize_timestamp(
+                r.get("deep_scanned_at") or r.get("synced_at")),
+            "input_type": "mailbox_sync",
+            "indicators": indicators,
+            "source": "mailbox",
+        }
+        row["verdict"] = consistent_verdict(r.get("verdict"), row["final_risk_score"])
+        if not row["indicators"]:
+            row["indicators"] = legacy_consistency_indicators(row)
+        row["threat_count"] = len(row["indicators"])
+        result.append(row)
+    return result
 
 def get_mailbox_scan_counts(user_id: int) -> dict:
     if not user_id:
@@ -983,6 +1131,32 @@ def _dedupe_mailbox_rows(rows) -> list:
     (timestamps within 10 minutes) so distinct same-subject emails in
     one batch survive while repeat batches collapse.
     """
+    # Stable identity wins globally: the same external message id is
+    # the same email even if a rescan recorded a slightly different
+    # subject/sender rendering than the mailbox row.
+    by_global_identity = {}
+    deduped = []
+    for row in rows:
+        identity = _mailbox_identity(row)
+        if not identity:
+            deduped.append(row)
+            continue
+        current = by_global_identity.get(identity)
+        if current is None:
+            by_global_identity[identity] = row
+            deduped.append(row)
+            continue
+        kept = row if (_row_richness(row), _row_epoch(row)) >= \
+            (_row_richness(current), _row_epoch(current)) else current
+        other = current if kept is row else row
+        if other.get("scan_date") and (
+                not kept.get("scan_date")
+                or other["scan_date"] < kept["scan_date"]):
+            kept = dict(kept, scan_date=other["scan_date"])
+        by_global_identity[identity] = kept
+        deduped[deduped.index(current)] = kept
+    rows = deduped
+
     groups = {}
     for row in rows:
         groups.setdefault(_history_match_key(row.get("sender"), row.get("subject")), []).append(row)
@@ -1054,15 +1228,24 @@ def get_unified_scan_history(user_id: int, limit: int = 50) -> list:
     """, (user_id,), fetchall=True) or []
     manual_rows = []
     mailbox_rows = []
+    scan_rows = []
     for row in history_rows:
         row = dict(row)
         row["source"] = "scan"
         row["scan_date"] = normalize_timestamp(row.get("scan_date"))
         row["message_date"] = normalize_timestamp(row.get("message_date"))
+        row["verdict"] = consistent_verdict(
+            row.get("verdict"), row.get("final_risk_score"))
+        for field in ("spf_status", "dkim_status", "dmarc_status"):
+            row[field] = row.get(field) or "NOT PROVIDED"
+        scan_rows.append(row)
         if row.get("input_type") == "mailbox_sync":
             mailbox_rows.append(row)
         else:
             manual_rows.append(row)
+    # Named signals travel with the row (browser cache included), so
+    # score/sub-scores/signals can never split apart on reopen.
+    _attach_indicators(scan_rows, user_id)
     mailbox_rows.extend(get_mailbox_scan_log(user_id, limit=1000))
     merged = manual_rows + _dedupe_mailbox_rows(mailbox_rows)
     merged.sort(key=lambda r: (_row_epoch(r), int(r.get("id") or 0)), reverse=True)
@@ -1110,9 +1293,14 @@ def get_scan_history(limit=50, user_id=None):
         LIMIT ?
     """, (user_id, limit), fetchall=True) or []
     for row in rows:
+        row["source"] = "scan"
         row["scan_date"] = normalize_timestamp(row.get("scan_date"))
         row["message_date"] = normalize_timestamp(row.get("message_date"))
-    return rows
+        row["verdict"] = consistent_verdict(
+            row.get("verdict"), row.get("final_risk_score"))
+        for field in ("spf_status", "dkim_status", "dmarc_status"):
+            row[field] = row.get(field) or "NOT PROVIDED"
+    return _attach_indicators(rows, user_id)
 
 def clear_scan_history(user_id=None):
     """Purge scan records and threat indicators. Scoped to user_id if provided."""
@@ -1163,6 +1351,15 @@ def get_scan_details(scan_id, user_id=None):
         "ai_weight": "30%",
     }
     result["action"] = result.get("action") or default_action_for_score(result.get("final_risk_score"))
+    # Legacy rows: score, verdict, sub-scores and signals must agree
+    # on reopen even when original indicators were never persisted.
+    result["verdict"] = consistent_verdict(
+        result.get("verdict"), result.get("final_risk_score"))
+    if not result["indicators"]:
+        result["indicators"] = legacy_consistency_indicators(result)
+    result["threat_count"] = len(result["indicators"])
+    for field in ("spf_status", "dkim_status", "dmarc_status"):
+        result[field] = result.get(field) or "NOT PROVIDED"
     return result
 
 # ----------------- Threat Feeds (Global Feed vs Personal Blacklist) -----------------

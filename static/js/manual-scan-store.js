@@ -99,6 +99,9 @@
       link_score: Number(result.link_score) || 0,
       ai_score: Number(result.ai_score) || 0,
       ai_summary: cleanString(result.ai_summary || '', 1000),
+      spf_status: cleanString(result.spf_status || 'NOT PROVIDED', 40),
+      dkim_status: cleanString(result.dkim_status || 'NOT PROVIDED', 40),
+      dmarc_status: cleanString(result.dmarc_status || 'NOT PROVIDED', 40),
       indicators: indicators,
       threat_count: indicators.length,
       source: 'manual_local'
@@ -127,6 +130,9 @@
       link_score: record.link_score,
       ai_score: record.ai_score,
       ai_summary: record.ai_summary,
+      spf_status: record.spf_status,
+      dkim_status: record.dkim_status,
+      dmarc_status: record.dmarc_status,
       indicators: record.indicators
     }, user, record.scan_date);
     return normalized;
@@ -399,6 +405,9 @@
       link_score: Number(record.link_score) || 0,
       ai_score: Number(record.ai_score) || 0,
       ai_summary: cleanString(record.ai_summary || '', 1000),
+      spf_status: cleanString(record.spf_status || 'NOT PROVIDED', 40),
+      dkim_status: cleanString(record.dkim_status || 'NOT PROVIDED', 40),
+      dmarc_status: cleanString(record.dmarc_status || 'NOT PROVIDED', 40),
       indicators: indicators,
       threat_count: Number(record.threat_count) || indicators.length,
       source: source
