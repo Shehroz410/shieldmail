@@ -26,6 +26,8 @@ from database import (
 )
 from scanner.parser import parse_direct_input, parse_eml_bytes
 from scanner.engine import run_full_scan
+from scanner.scam_checker import analyze_scam_input
+from database import save_scan_result
 from scanner.mock_inbox import get_inbox_emails, get_inbox_email_by_id, convert_inbox_item_to_parsed
 from scanner.live_inbox import (
     connect_and_fetch_inbox, get_live_email_parsed,
@@ -986,6 +988,84 @@ def scan_eml():
     result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
                            preferences=_scan_preferences())
     result["history_persisted"] = bool(user_id and result.get("scan_id"))
+    return jsonify(result)
+
+
+# ----------------- Universal Scam Checker (WhatsApp/SMS/link/phone) -----------------
+_GUEST_SCAM_CHECKS = defaultdict(list)
+GUEST_SCAM_LIMIT = 20
+GUEST_SCAM_WINDOW_SECS = 600
+
+@app.route("/api/scam-check", methods=["POST"])
+def scam_check():
+    """Guest-usable checker for WhatsApp/SMS text, a link, or a number.
+
+    A common user will not sign up before asking "ye scam hai ya nahi?",
+    so guests get a sensible rate limit instead of a login wall.
+    Signed-in checks save to the Log like manual scans (metadata only).
+    """
+    client_ip = request.remote_addr or "127.0.0.1"
+    if not check_rate_limit(client_ip):
+        return jsonify({"error": "Rate limit exceeded. Please wait a minute."}), 429
+    data = _json_dict()
+    text = _str_field(data, "text", max_len=20000)
+    if text is None:
+        return jsonify({"error": "Invalid request fields."}), 400
+    text = text.strip()
+    if not text:
+        return jsonify({"error": "Please paste a message, link, or phone number."}), 400
+
+    user_id = _resolve_session_user_id()
+    if not user_id:
+        now = time.time()
+        hits = [t for t in _GUEST_SCAM_CHECKS[client_ip]
+                if now - t < GUEST_SCAM_WINDOW_SECS]
+        if len(hits) >= GUEST_SCAM_LIMIT:
+            _GUEST_SCAM_CHECKS[client_ip] = hits
+            return jsonify({
+                "error": "Free check limit reached. Please sign in for more checks, "
+                         "or wait a few minutes.",
+                "error_ur": "Muft check ki had khatam ho gayi hai. Mazeed check ke liye "
+                            "sign in karain ya kuch minute intezar karain.",
+            }), 429
+        hits.append(now)
+        _GUEST_SCAM_CHECKS[client_ip] = hits
+
+    result = analyze_scam_input(text, user_id=user_id)
+    # Metadata only: never persist the pasted message itself.
+    subject = {"phone": "Scam Checker: phone number",
+               "link": "Scam Checker: link"}.get(
+                   result["input_kind"], "Scam Checker: message")
+    action = ("Flagged high risk" if result["final_risk_score"] >= 70
+              else "Flagged for review" if result["final_risk_score"] >= 31
+              else "Allowed")
+    result.update({
+        "sender": "WhatsApp / SMS Scam Checker",
+        "subject": subject,
+        "input_type": "scam_checker",
+        "action": action,
+        "scores": {"technical": 0, "link_attachment": 0,
+                   "ai_intent": result["final_risk_score"]},
+        "technical_score": 0, "link_score": 0,
+        "ai_score": result["final_risk_score"],
+        "ai_summary": result["actions_en"][0] if result["actions_en"] else "",
+        "key_warnings": result["actions_en"],
+        "history_persisted": False,
+        "scan_id": None,
+    })
+    if user_id:
+        try:
+            result["scan_id"] = save_scan_result(
+                sender=result["sender"], subject=subject,
+                risk_score=result["final_risk_score"], verdict=result["verdict"],
+                input_type="scam_checker", technical_score=0, link_score=0,
+                ai_score=result["final_risk_score"],
+                indicators=result["indicators"], user_id=user_id,
+                ai_summary=result["ai_summary"], action=action,
+                scan_uid=result["scan_uid"], scan_date=result["scan_date"])
+            result["history_persisted"] = bool(result["scan_id"])
+        except Exception:
+            logger.exception("scam-check history save failed")
     return jsonify(result)
 
 # ----------------- Live Inbox, Campaigns & Auto-Quarantine -----------------
