@@ -21,13 +21,13 @@ QR_PAYMENT = re.compile(
 WIRE_REQUEST = re.compile(
     r"\b(wire\s+transfer|wire\s+payment|bank\s+transfer|swift\s+transfer|"
     r"transfer\s+(the\s+)?(funds|money|payment|amount)|send\s+(the\s+)?(funds|money|payment)|"
-    r"process\s+(a\s+|the\s+)?(wire|payment|transfer)|arrange\s+(a\s+|the\s+)?(wire|payment|transfer))\b",
+    r"process\s+(a\s+|the\s+)?(wire|transfer)|arrange\s+(a\s+|the\s+)?(wire|transfer))\b",
     re.IGNORECASE,
 )
 BEC_CONTEXT = re.compile(
     r"\b(urgent|immediately|confidential|keep\s+(this\s+)?(secret|quiet)|"
     r"first[-\s]time|new\s+(bank\s+)?account|changed?\s+bank|updated?\s+bank\s+details|"
-    r"vendor\s+payment|invoice\s+payment|gift\s+cards?|before\s+\d|today\s+itself|"
+    r"before\s+\d|today\s+itself|"
     r"do\s+not\s+(tell|inform|discuss)|routing\s+(number|slip)|account\s+number)\b",
     re.IGNORECASE,
 )
@@ -66,13 +66,14 @@ def analyze_content(subject: str, body: str, attachments: list = None) -> dict:
         score = max(score, 55 if qr_payment else 40)
         indicators.append({
             "rule_id": "RULE-QUISHING-QR-06",
-            "type": "QR Payment Request (Quishing Language)",
+            "type": "QR Payment Request (Quishing Language)" if qr_payment else "QR Code Scan Request",
             "description": "Email asks the reader to scan a QR code to pay or verify. QR codes hide the real destination from link scanners — verify the sender through a known channel first.",
             "severity": "High" if qr_payment else "Medium",
             "weight": 30 if qr_payment else 25,
         })
 
-    wire = bool(WIRE_REQUEST.search(text))
+    gift_card = bool(re.search(r"\b(buy|purchase|send|get)\b[^.]{0,40}\bgift\s+cards?\b", text, re.IGNORECASE))
+    wire = bool(WIRE_REQUEST.search(text)) or gift_card
     bec_context = BEC_CONTEXT.findall(text)
     bec_language = wire and bool(bec_context)
     if bec_language:

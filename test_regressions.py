@@ -1,0 +1,323 @@
+"""Regression tests for the 2026-12-07 live-test bugs.
+
+All network access is mocked; no real mailbox is touched.
+Run: python -m unittest test_regressions -v
+"""
+import glob
+import socket
+import unittest
+import uuid
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import database
+from app import app
+from scanner.parser import parse_direct_input, parse_eml_bytes
+from scanner.engine import run_full_scan
+from scanner.live_inbox import fetch_microsoft_graph_messages
+
+PUBLIC_DNS = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+
+@contextmanager
+def mocked_network(head_side_effect=None, head_return=None, dns_side_effect=None):
+    head_kwargs = {}
+    if head_side_effect is not None:
+        head_kwargs["side_effect"] = head_side_effect
+    elif head_return is not None:
+        head_kwargs["return_value"] = head_return
+    else:
+        head_kwargs["side_effect"] = Exception("network disabled in tests")
+    dns_kwargs = {"side_effect": dns_side_effect} if dns_side_effect else {"return_value": PUBLIC_DNS}
+    with patch("scanner.unshortener.socket.getaddrinfo", **dns_kwargs), \
+         patch("scanner.unshortener.requests.Session.head", **head_kwargs), \
+         patch("scanner.link_checker.Config.SAFE_BROWSING_API_KEY", ""), \
+         patch("scanner.ai_analyzer.Config.GEMINI_API_KEY", ""):
+        yield
+
+
+def scan(parsed, user_id=None, save=False, **net):
+    with mocked_network(**net):
+        return run_full_scan(parsed, user_id=user_id, save_to_db=save)
+
+
+def nayapay_parsed():
+    body = """<html><body><p>Dear Customer, your transaction was successful.</p>
+    <p><a href="https://nayapay.com">Visit NayaPay</a></p>
+    <p>Call: <a href="tel:+9221111222729">021-111-222-729</a>
+    Email: <a href="mailto:support@nayapay.com">support@nayapay.com</a></p></body></html>"""
+    parsed = parse_direct_input("NayaPay <service@nayapay.com>", "Transaction Notification", body)
+    parsed.headers = {"Authentication-Results": "mx.google.com; spf=pass dkim=pass dmarc=pass"}
+    return parsed
+
+
+def paypal_parsed():
+    return parse_direct_input(
+        "PayPal Support <support@paypa1-secure.example>",
+        "Urgent: verify your account now",
+        "Dear customer, urgent action required. Verify your password immediately "
+        "and send a wire transfer. Click https://bit.ly/verify-account-example "
+        "and scan the QR code to make payment.",
+        reply_to="help@different-domain.example",
+    )
+
+
+class RegressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        database.init_db()
+        cls.client = app.test_client()
+
+    def make_user(self):
+        return database.create_user(
+            email=f"regression-{uuid.uuid4().hex}@example.test", auth_provider="test")
+
+    def drop_user(self, user_id):
+        database.clear_scan_history(user_id=user_id)
+        database.execute_sql("DELETE FROM trusted_senders WHERE user_id = ?", (user_id,))
+        database.execute_sql("DELETE FROM mailbox_messages WHERE user_id = ?", (user_id,))
+        database.execute_sql("DELETE FROM users WHERE id = ?", (user_id,))
+
+    # 1. NayaPay false positive
+    def test_nayapay_bank_alert_is_safe(self):
+        result = scan(nayapay_parsed())
+        self.assertLessEqual(result["final_risk_score"], 15)
+        self.assertEqual(result["verdict"], "Safe")
+        self.assertFalse(any(i["rule_id"] == "RULE-SSRF-01" for i in result["indicators"]))
+        statuses = {l["url"].split(":")[0]: l["status"] for l in result["links"]}
+        self.assertEqual(statuses["tel"], "non_web")
+        self.assertEqual(statuses["mailto"], "non_web")
+        self.assertEqual(result["spf_status"], "PASS")
+
+    def test_private_ip_link_still_blocked(self):
+        parsed = parse_direct_input("X <x@example.com>", "hi",
+                                    "click http://169.254.169.254/latest/meta-data/")
+        result = scan(parsed)
+        self.assertGreaterEqual(result["final_risk_score"], 70)
+        self.assertTrue(any(i["rule_id"] == "RULE-SSRF-01" for i in result["indicators"]))
+
+    def test_dns_failure_is_not_ssrf(self):
+        parsed = parse_direct_input("X <x@example.com>", "hi",
+                                    "see https://unresolvable.example/page")
+        result = scan(parsed, dns_side_effect=socket.gaierror("no such host"))
+        self.assertFalse(any(i["rule_id"] == "RULE-SSRF-01" for i in result["indicators"]))
+        self.assertEqual(result["links"][0]["status"], "unverified")
+
+    # 2. Score differentiation / calibration
+    def test_scores_differentiate_and_calibrate(self):
+        nayapay = scan(nayapay_parsed())["final_risk_score"]
+        paypal = scan(paypal_parsed())["final_risk_score"]
+        safe = scan(parse_direct_input(
+            "Ahmed <ahmed@company.example>", "Meeting tomorrow at 10am",
+            "Hi, lets meet tomorrow at 10am to discuss the project plan. Thanks.")
+        )["final_risk_score"]
+        private = scan(parse_direct_input(
+            "X <x@example.com>", "hi", "click http://10.0.0.5/admin"))["final_risk_score"]
+        self.assertLessEqual(nayapay, 15)
+        self.assertGreaterEqual(paypal, 70)
+        self.assertLessEqual(safe, 5)
+        self.assertGreaterEqual(private, 70)
+        self.assertEqual(len({nayapay, paypal, private}), 3)
+
+    # 3. Shortened links
+    def test_unresolved_shortener_flagged_not_clean(self):
+        result = scan(paypal_parsed())
+        link = result["links"][0]
+        self.assertEqual(link["status"], "unresolved_shortener")
+        self.assertIsNone(link["final_url"])
+        self.assertGreaterEqual(link["risk_score"], 40)
+        self.assertTrue(any(i["rule_id"] == "RULE-URL-SHORTENER-16" for i in result["indicators"]))
+
+    def test_resolved_shortener_shows_destination(self):
+        parsed = parse_direct_input("News <news@example.com>", "Story",
+                                    "Read https://bit.ly/story-example")
+        redirect = SimpleNamespace(status_code=302,
+                                   headers={"Location": "https://example.com/story"})
+        result = scan(parsed, head_return=redirect)
+        link = result["links"][0]
+        self.assertEqual(link["final_url"], "https://example.com/story")
+        self.assertEqual(link["domain"], "example.com")
+        self.assertTrue(any("Redirect expanded" in r for r in link["reasons"]))
+
+    def test_shortener_redirect_to_private_ip_blocked(self):
+        parsed = parse_direct_input("News <news@example.com>", "Story",
+                                    "Read https://bit.ly/story-example")
+        redirect = SimpleNamespace(status_code=302,
+                                   headers={"Location": "http://169.254.169.254/latest/"})
+        result = scan(parsed, head_return=redirect)
+        self.assertEqual(result["links"][0]["status"], "ssrf_blocked")
+        self.assertTrue(any(i["rule_id"] == "RULE-SSRF-01" for i in result["indicators"]))
+
+    # 4. QR / BEC language
+    def test_qr_and_bec_signals_fire(self):
+        parsed = parse_direct_input(
+            "Finance <finance@vendor-example.com>", "Payment request",
+            "Please scan the QR code to make payment today. Also arrange an "
+            "urgent wire transfer to our new account, first time payment, keep confidential.")
+        result = scan(parsed)
+        rule_ids = {i["rule_id"] for i in result["indicators"]}
+        self.assertIn("RULE-QUISHING-QR-06", rule_ids)
+        self.assertIn("RULE-BEC-WIRE-18", rule_ids)
+        self.assertGreaterEqual(result["final_risk_score"], 31)
+
+    def test_qr_image_attachment_raises_quishing(self):
+        parsed = parse_direct_input(
+            "Billing <billing@vendor-example.com>", "Pay now",
+            "Scan the QR code in the attached image to make payment.")
+        parsed.attachments = [{"filename": "qr.png", "size": 10,
+                               "content_type": "image/png", "content": b"not-a-real-png"}]
+        result = scan(parsed)
+        self.assertTrue(result["content_analysis"]["quishing_suspected"])
+        self.assertTrue(any("Quishing Suspected" in i["type"] for i in result["indicators"]))
+
+    # 6. Allowlist
+    def test_allowlist_scores_low_but_malicious_link_still_blocks(self):
+        user = self.make_user()
+        try:
+            database.add_allowlist_entry(user["id"], "example-bank.com", "My bank")
+            body = ('<p>Your payment is complete.</p>'
+                    '<p><a href="tel:+920000000">Call</a> '
+                    '<a href="mailto:help@example-bank.com">Email</a></p>')
+            parsed = parse_direct_input("Example Bank <alerts@example-bank.com>",
+                                        "Payment complete", body)
+            result = scan(parsed, user_id=user["id"])
+            self.assertTrue(result["is_allowlisted"])
+            self.assertLessEqual(result["final_risk_score"], 12)
+            self.assertIn("allowlist", result["action"])
+
+            evil = parse_direct_input(
+                "Example Bank <alerts@example-bank.com>", "Verify",
+                '<a href="http://login-verify-account.xyz/steal">https://example-bank.com/login</a>')
+            evil_result = scan(evil, user_id=user["id"])
+            self.assertGreaterEqual(evil_result["final_risk_score"], 70)
+        finally:
+            self.drop_user(user["id"])
+
+    def test_allowlist_api(self):
+        user = self.make_user()
+        try:
+            with self.client.session_transaction() as sess:
+                sess["user_id"] = user["id"]
+            res = self.client.post("/api/allowlist",
+                                   json={"entry": "nayapay.com", "reason": "Bank alerts"})
+            self.assertEqual(res.status_code, 200)
+            listed = self.client.get("/api/allowlist").get_json()["allowlist"]
+            self.assertEqual([row["entry"] for row in listed], ["nayapay.com"])
+            res = self.client.delete(f"/api/allowlist/{listed[0]['id']}")
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(self.client.get("/api/allowlist").get_json()["allowlist"], [])
+        finally:
+            with self.client.session_transaction() as sess:
+                sess.clear()
+            self.drop_user(user["id"])
+
+    # 7. Consistency: logging, rationale persistence, auth, authority vector
+    def test_safe_and_phishing_both_logged_with_original_rationale(self):
+        user = self.make_user()
+        try:
+            safe = scan(parse_direct_input(
+                "Ahmed <ahmed@company.example>", "Meeting tomorrow",
+                "Lets meet tomorrow to discuss the plan."),
+                user_id=user["id"], save=True)
+            phish = scan(paypal_parsed(), user_id=user["id"], save=True)
+            history = database.get_scan_history(user_id=user["id"])
+            self.assertEqual({row["id"] for row in history},
+                             {safe["scan_id"], phish["scan_id"]})
+            details = database.get_scan_details(phish["scan_id"], user_id=user["id"])
+            self.assertEqual(details["ai_summary"], phish["ai_analysis"]["summary_verdict"])
+            self.assertEqual(details["ai_analysis"]["authority_score"],
+                             phish["ai_analysis"]["authority_score"])
+            self.assertTrue(details["action"])
+            self.assertTrue(all(ind["rule_id"] for ind in details["indicators"]))
+        finally:
+            self.drop_user(user["id"])
+
+    def test_missing_auth_is_not_passed(self):
+        raw = (b"From: Sender <sender@unknown-example.com>\r\n"
+               b"Subject: Hello\r\nContent-Type: text/plain\r\n\r\nHello there.")
+        result = scan(parse_eml_bytes(raw))
+        self.assertEqual(result["spf_status"], "NOT PROVIDED")
+        self.assertTrue(any(i["rule_id"] == "RULE-AUTH-MISSING-19"
+                            for i in result["indicators"]))
+
+    def test_authority_vector_matches_impersonation(self):
+        result = scan(paypal_parsed())
+        self.assertGreaterEqual(result["ai_analysis"]["authority_score"], 50)
+
+    # 8. Truthful quarantine/flagging
+    def test_quarantine_campaign_flags_only_and_requires_auth(self):
+        with self.client.session_transaction() as sess:
+            sess.clear()
+        res = self.client.post("/api/inbox/quarantine-campaign",
+                               json={"email_ids": ["gmail_x"], "theme": "test"})
+        self.assertEqual(res.status_code, 401)
+
+        user = self.make_user()
+        try:
+            database.upsert_mailbox_messages(user["id"], 1, [{
+                "id": "gmail_flag_test", "sender": "a@example.test",
+                "subject": "Phish", "risk": 90, "provider": "gmail_oauth"}])
+            with self.client.session_transaction() as sess:
+                sess["user_id"] = user["id"]
+            res = self.client.post("/api/inbox/quarantine-campaign",
+                                   json={"email_ids": ["gmail_flag_test"], "theme": "test"})
+            data = res.get_json()
+            self.assertEqual(data["flagged_count"], 1)
+            self.assertEqual(data["quarantined_ids"], [])
+            self.assertIn("not moved", data["message"])
+            row = database.get_mailbox_messages(user["id"])[0]
+            self.assertIn("not moved", row["action"])
+        finally:
+            with self.client.session_transaction() as sess:
+                sess.clear()
+            self.drop_user(user["id"])
+
+    # 9. Outlook / Microsoft Graph fetch (mocked)
+    def test_microsoft_graph_fetch_parses_messages(self):
+        payload = {"value": [{
+            "id": "AAMkAGI2-long-message-id-1234567890",
+            "subject": "Invoice due",
+            "bodyPreview": "Please pay the invoice at https://example.com/pay",
+            "from": {"emailAddress": {"name": "Billing", "address": "billing@vendor-example.com"}},
+            "replyTo": [{"emailAddress": {"address": "replies@other-example.com"}}],
+            "receivedDateTime": "2026-12-07T10:00:00Z",
+            "hasAttachments": True,
+        }]}
+        fake = SimpleNamespace(status_code=200, json=lambda: payload)
+        with patch("scanner.live_inbox.requests.get", return_value=fake):
+            result = fetch_microsoft_graph_messages("fake-token", user_id=999001)
+        self.assertTrue(result["success"])
+        email_row = result["emails"][0]
+        self.assertEqual(email_row["provider"], "microsoft_oauth")
+        self.assertEqual(email_row["reply_to"], "replies@other-example.com")
+        self.assertIn("risk", email_row)
+        self.assertEqual(email_row["links_count"], 1)
+
+    # Sample emails + app smoke
+    def test_sample_emails_verdicts(self):
+        expected_safe = {"authentic_netflix_receipt.eml", "safe_amazon_receipt.eml"}
+        for path in sorted(glob.glob("sample_emails/*.eml")):
+            with open(path, "rb") as fh:
+                result = scan(parse_eml_bytes(fh.read()))
+            name = path.split("/")[-1]
+            if name in expected_safe:
+                self.assertEqual(result["verdict"], "Safe", name)
+            else:
+                self.assertEqual(result["verdict"], "High Risk / Phishing", name)
+
+    def test_app_smoke_and_scan_endpoint(self):
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/config").status_code, 200)
+        with mocked_network():
+            res = self.client.post("/api/scan/direct", json={
+                "sender": "Ahmed <ahmed@company.example>",
+                "subject": "Meeting tomorrow",
+                "body": "Lets meet tomorrow to discuss the plan.",
+            })
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json()["verdict"], "Safe")
+
+
+if __name__ == "__main__":
+    unittest.main()
