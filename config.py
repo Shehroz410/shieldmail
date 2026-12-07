@@ -1,4 +1,6 @@
 import os
+import secrets
+import warnings
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -16,12 +18,32 @@ def get_clean_env(name: str, default: str = "") -> str:
         val = val.strip().strip("'").strip('"').strip()
     return val or default
 
+def _secret_from_env(*names: str) -> tuple[str, bool]:
+    """Secret from environment, else an ephemeral per-process random value.
+
+    Never fall back to a hardcoded secret: this repo is public, so any
+    committed default is known to everyone. Ephemeral values keep local dev
+    working but sessions/encrypted credentials will not survive a restart,
+    so production MUST set SECRET_KEY and ENCRYPTION_KEY in the environment.
+    """
+    for name in names:
+        value = get_clean_env(name)
+        if value:
+            return value, True
+    warnings.warn(
+        f"{'/'.join(names)} not set; using an ephemeral random value for this "
+        "process only. Set it in the environment for production.",
+        RuntimeWarning, stacklevel=2,
+    )
+    return secrets.token_hex(32), False
+
 class Config:
     # Core Flask Secret Key for sessions
-    SECRET_KEY = get_clean_env("SECRET_KEY", "cyber-shield-email-sec-scanner-key-2026")
-    
+    SECRET_KEY, SECRET_KEY_FROM_ENV = _secret_from_env("SECRET_KEY")
+
     # Envelope Encryption Master Key (AES-256-GCM KEK)
-    ENCRYPTION_MASTER_KEY = get_clean_env("ENCRYPTION_MASTER_KEY") or get_clean_env("ENCRYPTION_KEY", "shieldmail-master-kek-32bytes-secret-2026")
+    ENCRYPTION_MASTER_KEY, ENCRYPTION_KEY_FROM_ENV = _secret_from_env(
+        "ENCRYPTION_MASTER_KEY", "ENCRYPTION_KEY")
     ENCRYPTION_KEY = ENCRYPTION_MASTER_KEY
     
     # Google OAuth 2.0 Client credentials (Identity + Incremental Mailbox)

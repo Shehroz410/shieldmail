@@ -335,15 +335,20 @@ def init_db():
     except Exception:
         pass
 
-    # Seed default analyst user if not exists
-    cursor.execute("SELECT id FROM users WHERE email = ? OR username = ?" if not is_pg else "SELECT id FROM users WHERE email = %s OR username = %s", ("analyst@soc.security", "analyst@soc.security"))
-    if not cursor.fetchone():
-        p_hash, p_salt = hash_password("admin123")
-        ins_user = "INSERT INTO users (username, email, password_hash, salt, name, role, auth_provider) VALUES (?, ?, ?, ?, ?, ?, ?)"
-        if is_pg:
-            ins_user = ins_user.replace("?", "%s")
-        cursor.execute(ins_user, ("analyst@soc.security", "analyst@soc.security", p_hash, p_salt, "SOC Security Analyst", "analyst", "local"))
-        conn.commit()
+    # Demo analyst user is opt-in only: seeding a known-password account by
+    # default in a public repo is an open door. Set
+    # SHIELDMAIL_SEED_DEMO_USER=true and SHIELDMAIL_DEMO_PASSWORD to enable.
+    if os.environ.get("SHIELDMAIL_SEED_DEMO_USER", "").lower() == "true":
+        demo_password = os.environ.get("SHIELDMAIL_DEMO_PASSWORD", "")
+        if demo_password:
+            cursor.execute("SELECT id FROM users WHERE email = ? OR username = ?" if not is_pg else "SELECT id FROM users WHERE email = %s OR username = %s", ("analyst@soc.security", "analyst@soc.security"))
+            if not cursor.fetchone():
+                p_hash, p_salt = hash_password(demo_password)
+                ins_user = "INSERT INTO users (username, email, password_hash, salt, name, role, auth_provider) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                if is_pg:
+                    ins_user = ins_user.replace("?", "%s")
+                cursor.execute(ins_user, ("analyst@soc.security", "analyst@soc.security", p_hash, p_salt, "SOC Security Analyst", "analyst", "local"))
+                conn.commit()
 
     # Seed known threat domains into GLOBAL feed only (is_global = 1, user_id = NULL)
     sample_blacklists = [
