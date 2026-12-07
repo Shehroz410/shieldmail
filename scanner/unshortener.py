@@ -63,6 +63,49 @@ def is_safe_ip(ip_str: str) -> bool:
     except Exception:
         return False
 
+def _parse_numeric_ip(hostname: str):
+    """Parse inet_aton-style numeric IPv4 forms that ipaddress rejects but
+    browsers/resolvers accept: 2130706433, 0x7f000001, 017700000001,
+    127.1, 0177.0.0.1. Returns an IPv4Address, "invalid" for numeric-looking
+    hosts that overflow, or None for ordinary DNS names."""
+    host = hostname.strip().rstrip(".").lower()
+    parts = host.split(".")
+    if len(parts) > 4:
+        return None
+    values = []
+    for part in parts:
+        if not part:
+            return None
+        try:
+            if part.startswith("0x"):
+                if len(part) == 2 or any(c not in "0123456789abcdef" for c in part[2:]):
+                    return None
+                values.append(int(part, 16))
+            elif part.isdigit():
+                # Leading zero means octal in inet_aton semantics.
+                if len(part) > 1 and part.startswith("0"):
+                    if any(c not in "01234567" for c in part):
+                        return "invalid"
+                    values.append(int(part, 8))
+                else:
+                    values.append(int(part, 10))
+            else:
+                return None
+        except ValueError:
+            return "invalid"
+    # inet_aton packing: last part fills the remaining bytes.
+    limits = {1: [0xFFFFFFFF], 2: [0xFF, 0xFFFFFF], 3: [0xFF, 0xFF, 0xFFFF],
+              4: [0xFF, 0xFF, 0xFF, 0xFF]}[len(values)]
+    if any(v > lim for v, lim in zip(values, limits)):
+        return "invalid"
+    addr = 0
+    for i, v in enumerate(values[:-1]):
+        addr |= v << (24 - 8 * i)
+    addr |= values[-1]
+    return ipaddress.IPv4Address(addr)
+
+_INTERNAL_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".home", ".corp", ".lan", ".intranet")
+
 def validate_url_target(target_url: str) -> dict:
     """
     Classify an http/https URL target for SSRF safety.
@@ -84,6 +127,24 @@ def validate_url_target(target_url: str) -> dict:
     hostname = parsed.hostname
     if not hostname:
         return {"safe": False, "category": "invalid", "reason": "Malformed URL: no hostname."}
+    hostname = hostname.rstrip(".").lower()
+
+    # Internal names must never be fetched, whatever DNS says.
+    if hostname == "localhost" or hostname.endswith(_INTERNAL_HOST_SUFFIXES):
+        return {"safe": False, "category": "private_ip",
+                "reason": f"SSRF Protection Blocked: Internal hostname ({hostname})"}
+
+    # Encoded numeric IPv4 forms (2130706433, 0x7f000001, 127.1, octal)
+    # resolve to real IPs in browsers/resolvers — classify them as IPs.
+    numeric_ip = _parse_numeric_ip(hostname)
+    if numeric_ip == "invalid":
+        return {"safe": False, "category": "invalid",
+                "reason": f"Malformed numeric IP host ({hostname})."}
+    if numeric_ip is not None:
+        if not is_safe_ip(str(numeric_ip)):
+            return {"safe": False, "category": "private_ip",
+                    "reason": f"SSRF Protection Blocked: Hostname is private/loopback/metadata IP ({hostname} = {numeric_ip})"}
+        return {"safe": True, "category": "ok", "reason": str(numeric_ip)}
 
     # Literal IP hosts are checked directly against the blocklist.
     try:

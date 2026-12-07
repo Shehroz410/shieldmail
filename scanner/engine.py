@@ -107,6 +107,10 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
         "qr_language_detected": content_results["qr_language_detected"],
         "bec_language_detected": content_results["bec_language_detected"],
         "quishing_suspected": content_results["quishing_suspected"],
+        "credential_request_detected": content_results.get("credential_request_detected", False),
+        "crypto_giveaway_detected": content_results.get("crypto_giveaway_detected", False),
+        "bank_details_change_detected": content_results.get("bank_details_change_detected", False),
+        "gift_card_codes_detected": content_results.get("gift_card_codes_detected", False),
     }
 
     # Align AI intent vectors with deterministic rule findings so the verdict
@@ -157,6 +161,10 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
             return "blacklist"
         if rid == "RULE-AI-INJECTION-09":
             return "injection"
+        if rid.startswith("RULE-CRED"):
+            return "credential"
+        if rid.startswith("RULE-CRYPTO"):
+            return "crypto"
         return "link"
 
     group_weights = {}
@@ -178,13 +186,21 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
         override_categories.append("Decoded QR code in image attachment")
     if ai_results.get("prompt_injection_detected"):
         override_categories.append("Prompt injection")
+    if content_results.get("credential_request_detected"):
+        override_categories.append("Credential request by email")
+    if content_results.get("crypto_giveaway_detected"):
+        override_categories.append("Crypto giveaway/doubling scam")
+    if content_results.get("gift_card_codes_detected"):
+        override_categories.append("Gift card code request")
     override_applied = bool(override_categories)
     override_reasons = list(override_categories)
     override_floor = 0.0
     if override_applied:
         override_floor = min(95.0, 68.0 + 4.0 * len(override_categories) + weighted_score * 0.10)
 
-    raw_final_score = round(min(100.0, max(weighted_score, signal_score, override_floor)), 1)
+    bec_floor = 55.0 if (content_results.get("bec_language_detected")
+                         and content_results.get("score", 0) >= 70) else 0.0
+    raw_final_score = round(min(100.0, max(weighted_score, signal_score, override_floor, bec_floor)), 1)
 
     # Trust credit: authenticated brand / user-allowlisted sender with no
     # confirmed malicious payload scores low. A malicious link, dangerous

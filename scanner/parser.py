@@ -1,5 +1,10 @@
 import re
 import email
+
+MAX_BODY_CHARS = 250_000
+MAX_URLS = 100
+MAX_ATTACHMENTS = 25
+MAX_FILENAME_CHARS = 255
 from email import policy
 from email.utils import parseaddr
 from bs4 import BeautifulSoup
@@ -42,7 +47,8 @@ def parse_direct_input(sender: str, subject: str, body: str, reply_to: str = "",
     """Parse direct copy-pasted email input."""
     parsed = ParsedEmail()
     parsed.input_type = "direct"
-    parsed.subject = subject.strip()
+    parsed.subject = (subject or "")[:500].strip()
+    body = (body or "")[:MAX_BODY_CHARS]
     parsed.body_text = body.strip()
 
     # Parse sender: "Display Name <email@domain.com>" or just "email@domain.com"
@@ -82,14 +88,15 @@ def parse_direct_input(sender: str, subject: str, body: str, reply_to: str = "",
 
     # Attachments
     if attachments_names:
-        for fname in attachments_names:
-            if fname and fname.strip():
+        for fname in list(attachments_names)[:MAX_ATTACHMENTS]:
+            if isinstance(fname, str) and fname.strip():
                 parsed.attachments.append({
-                    "filename": fname.strip(),
+                    "filename": fname.strip()[:MAX_FILENAME_CHARS],
                     "size": 0,
                     "content_type": "application/octet-stream"
                 })
 
+    parsed.urls = parsed.urls[:MAX_URLS]
     return parsed
 
 def parse_eml_bytes(eml_bytes: bytes) -> ParsedEmail:
@@ -97,11 +104,11 @@ def parse_eml_bytes(eml_bytes: bytes) -> ParsedEmail:
     msg = email.message_from_bytes(eml_bytes, policy=policy.default)
     parsed = ParsedEmail()
     parsed.input_type = "eml"
-    parsed.raw_eml = eml_bytes.decode("utf-8", errors="ignore")
+    parsed.raw_eml = ""  # never retain the full raw message (zero-body storage)
 
     # Headers
-    parsed.headers = {k: str(v) for k, v in msg.items()}
-    parsed.subject = str(msg.get("Subject", "")).strip()
+    parsed.headers = {k: str(v)[:2000] for k, v in list(msg.items())[:100]}
+    parsed.subject = str(msg.get("Subject", ""))[:500].strip()
     parsed.date = str(msg.get("Date", "")).strip()
 
     # Sender parsing
@@ -183,4 +190,10 @@ def parse_eml_bytes(eml_bytes: bytes) -> ParsedEmail:
                 "anchor_text": u
             })
 
+    parsed.body_text = parsed.body_text[:MAX_BODY_CHARS]
+    parsed.body_html = parsed.body_html[:MAX_BODY_CHARS]
+    parsed.urls = parsed.urls[:MAX_URLS]
+    parsed.attachments = parsed.attachments[:MAX_ATTACHMENTS]
+    for att in parsed.attachments:
+        att["filename"] = str(att.get("filename", ""))[:MAX_FILENAME_CHARS]
     return parsed

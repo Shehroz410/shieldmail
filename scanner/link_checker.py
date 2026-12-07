@@ -10,12 +10,21 @@ from scanner.header_rules import is_official_brand_domain
 from scanner.unshortener import unshorten_url, is_non_web_url
 
 DANGEROUS_EXTENSIONS_CRITICAL = {
-    ".exe", ".scr", ".bat", ".cmd", ".vbs", ".js", ".hta", ".ps1", ".jar", ".iso", ".msi", ".pif", ".wsf", ".apk"
+    ".exe", ".scr", ".bat", ".cmd", ".vbs", ".js", ".jse", ".hta", ".ps1", ".jar",
+    ".iso", ".img", ".msi", ".pif", ".wsf", ".wsh", ".apk", ".com", ".cpl",
+    ".lnk", ".reg", ".sct", ".chm", ".vhd", ".vhdx", ".application", ".xbap",
 }
 
+# HTML/SVG attachments are a top phishing vector (fake login pages that run
+# locally and evade link scanners); archives/macros drop ransomware.
 DANGEROUS_EXTENSIONS_HIGH = {
-    ".zip", ".rar", ".7z", ".tar.gz", ".xlsm", ".docm", ".dotm", ".pptm"
+    ".zip", ".rar", ".7z", ".tar.gz", ".tgz", ".xlsm", ".docm", ".dotm", ".pptm",
+    ".html", ".htm", ".xhtml", ".mht", ".svg", ".url",
 }
+DOUBLE_EXTENSION_INNER = DANGEROUS_EXTENSIONS_CRITICAL | DANGEROUS_EXTENSIONS_HIGH | {
+    ".doc", ".xls", ".ppt", ".pdf", ".rtf",
+}
+MAX_LINKS_ANALYZED = 50
 
 IMAGE_EXTENSIONS = {
     ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"
@@ -164,8 +173,10 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
     if Config.SAFE_BROWSING_API_KEY:
         gsb_results = check_google_safe_browsing(raw_urls, Config.SAFE_BROWSING_API_KEY)
 
-    # 2. Inspect each link with SSRF-safe unshortening
-    for link_item in parsed_email.urls:
+    # 2. Inspect each link with SSRF-safe unshortening (capped: a crafted
+    # email with hundreds of links must not turn one scan into hundreds of
+    # outbound fetches)
+    for link_item in list(parsed_email.urls)[:MAX_LINKS_ANALYZED]:
         url = link_item.get("url", "").strip()
         anchor_text = link_item.get("anchor_text", "").strip()
         if not url:
@@ -388,7 +399,11 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
         filename = att.get("filename", "")
         raw_payload = att.get("content", b"")
         size = att.get("size", len(raw_payload) if isinstance(raw_payload, bytes) else 0)
-        ext = "." + filename.split(".")[-1].lower() if "." in filename else ""
+        lower_name = filename.lower()
+        ext = ".tar.gz" if lower_name.endswith(".tar.gz") else (
+            "." + lower_name.rsplit(".", 1)[-1] if "." in lower_name else "")
+        name_parts = lower_name.split(".")
+        inner_ext = "." + name_parts[-2] if len(name_parts) >= 3 else ""
         att_risk = 0
         reasons = []
 
@@ -430,12 +445,24 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
             dangerous_attachments_found = True
             indicators.append({
                 "rule_id": "RULE-ATTACH-HIGH-10",
-                "type": "High-Risk Archive/Macro Attachment",
-                "description": f"Suspicious Attachment: File '{filename}' ({ext}) is an archive or macro document frequently used to drop ransomware and evade filters.",
+                "type": "High-Risk Attachment",
+                "description": f"Suspicious Attachment: File '{filename}' ({ext}) is an archive, macro document, or HTML/SVG file frequently used to drop ransomware or present a fake login page that evades link scanners.",
                 "severity": "High",
                 "weight": 25
             })
-            reasons.append(f"High-risk compressed container or macro file {ext}")
+            reasons.append(f"High-risk archive/macro/HTML attachment {ext}")
+        elif inner_ext in DOUBLE_EXTENSION_INNER:
+            # invoice.exe.pdf / report.zip.docx style disguise.
+            att_risk += 55
+            dangerous_attachments_found = True
+            indicators.append({
+                "rule_id": "RULE-ATTACH-HIGH-10",
+                "type": "Double-Extension Attachment",
+                "description": f"Suspicious Attachment: File '{filename}' hides a {inner_ext} payload behind a harmless-looking {ext} extension — a classic disguise trick.",
+                "severity": "High",
+                "weight": 25
+            })
+            reasons.append(f"Double extension disguise ({inner_ext}{ext})")
 
         item_risks.append(att_risk)
         inspected_attachments.append({
