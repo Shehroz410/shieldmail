@@ -406,5 +406,147 @@ class SecretPersistenceTests(unittest.TestCase):
             database.execute_sql("DELETE FROM users WHERE id = ?", (user["id"],))
 
 
+class Round2HardeningTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        database.init_db()
+
+    def test_encoded_ip_ssrf_forms_blocked(self):
+        from scanner.unshortener import validate_url_target
+        with patch("scanner.unshortener.socket.getaddrinfo", return_value=PUBLIC_DNS):
+            for url in ("http://2130706433/", "http://0x7f000001/", "http://017700000001/",
+                        "http://127.1/", "http://0177.0.0.1/", "http://2852039166/",
+                        "http://localhost/admin", "http://printer.local/"):
+                self.assertEqual(validate_url_target(url)["category"], "private_ip", url)
+            self.assertEqual(validate_url_target("https://example.com/")["category"], "ok")
+
+    def test_link_free_scams_not_safe_and_legit_stays_low(self):
+        scams = [
+            ("IT Helpdesk <help@company.example>", "Password expiry",
+             "Your password expires today. Reply to this email with your current password so we can renew it immediately."),
+            ("Promo <promo@crypto.example>", "Double your BTC",
+             "Send 0.1 BTC and we will send back 0.2 BTC. Limited time, act now!"),
+            ("CEO <ceo@company.example>", "Quick task",
+             "Buy gift cards urgently and send me the codes. Keep this confidential."),
+            ("Accounts <accounts@realcompany.example>", "Updated bank details",
+             "Please update our bank account details for future payments and pay the invoice to the new account today."),
+        ]
+        for sender, subject, body in scams:
+            result = scan(parse_direct_input(sender, subject, body))
+            self.assertGreaterEqual(result["final_risk_score"], 50, subject)
+        legit = [
+            ("HBL <alerts@hbl.com>", "Your OTP",
+             "Your one-time password is 123456. Do not share it. HBL will never ask for your OTP."),
+            ("Billing <billing@vendor.example>", "Invoice #123 due",
+             "Please pay invoice 123 using https://pay.vendor.example/invoice/123 Thank you."),
+            ("Netflix <info@mailer.netflix.com>", "Update your payment details",
+             "Please update your payment information at https://www.netflix.com/youraccount"),
+        ]
+        for sender, subject, body in legit:
+            result = scan(parse_direct_input(sender, subject, body))
+            self.assertLessEqual(result["final_risk_score"], 30, subject)
+
+    def test_html_svg_double_extension_attachments_flagged(self):
+        for name in ("page.html", "img.svg", "invoice.exe.pdf", "archive.tar.gz"):
+            result = scan(parse_direct_input("A <a@example.com>", "file", "see attached",
+                                             attachments_names=[name]))
+            self.assertGreaterEqual(result["final_risk_score"], 50, name)
+        ok = scan(parse_direct_input("A <a@example.com>", "file", "see attached",
+                                     attachments_names=["invoice.pdf"]))
+        self.assertLessEqual(ok["final_risk_score"], 30)
+
+    def test_api_type_confusion_returns_json_400_not_500(self):
+        client = app.test_client()
+        with mocked_network():
+            for payload in ({"sender": 123, "body": "hi"},
+                            {"sender": "a@b.com", "body": ["x"]},
+                            {"sender": "a@b.com", "body": "hi", "attachments": "evil.exe"},
+                            {"sender": "a@b.com", "body": "hi", "attachments": [123]}):
+                res = client.post("/api/scan/direct", json=payload)
+                self.assertEqual(res.status_code, 400, payload)
+                self.assertIn("error", res.get_json())
+            res = client.post("/api/auth/register", json={"email": 123, "password": "secret1"})
+            self.assertEqual(res.status_code, 400)
+            res = client.post("/api/auth/register",
+                              json={"email": "a@b.com' OR '1'='1", "password": "secret1"})
+            self.assertEqual(res.status_code, 400)
+            import io as _io
+            res = client.post("/api/scan/eml",
+                              data={"eml_file": (_io.BytesIO(b"garbage"), "x.eml")},
+                              content_type="multipart/form-data")
+            self.assertEqual(res.status_code, 400)
+            res = client.get("/api/sample/..%2f..%2fconfig")
+            self.assertEqual(res.status_code, 404)
+            self.assertIn("error", res.get_json())
+
+    def test_idor_delete_returns_404_and_keeps_owner_data(self):
+        email_a = f"r2a-{uuid.uuid4().hex[:8]}@example.test"
+        email_b = f"r2b-{uuid.uuid4().hex[:8]}@example.test"
+        ca, cb = app.test_client(), app.test_client()
+        self.assertEqual(ca.post("/api/auth/register",
+                                 json={"email": email_a, "password": "secret123"}).status_code, 200)
+        self.assertEqual(cb.post("/api/auth/register",
+                                 json={"email": email_b, "password": "secret123"}).status_code, 200)
+        entry_id = ca.post("/api/allowlist", json={"entry": "bank.example"}).get_json()["id"]
+        self.assertEqual(cb.delete(f"/api/allowlist/{entry_id}").status_code, 404)
+        self.assertEqual(len(ca.get("/api/allowlist").get_json()["allowlist"]), 1)
+        # history limit is clamped, negative does not dump everything
+        with mocked_network():
+            ca.post("/api/scan/direct", json={"sender": "a@b.example", "subject": "hi", "body": "hello"})
+        self.assertLessEqual(len(ca.get("/api/history?limit=-5").get_json()["history"]), 1)
+
+    def test_settings_toggles_affect_scans(self):
+        client = app.test_client()
+        email = f"r2s-{uuid.uuid4().hex[:8]}@example.test"
+        client.post("/api/auth/register", json={"email": email, "password": "secret123"})
+        res = client.post("/api/settings", json={
+            "enable_unshortener": False, "auto_quarantine": False,
+            "disabled_rules": ["RULE-BEC-WIRE-18", "BOGUS-RULE"]})
+        self.assertEqual(res.status_code, 200)
+        prefs = client.get("/api/settings").get_json()["preferences"]
+        self.assertFalse(prefs["enable_unshortener"])
+        self.assertEqual(prefs["disabled_rules"], ["RULE-BEC-WIRE-18"])
+        with mocked_network():
+            scan_res = client.post("/api/scan/direct", json={
+                "sender": "P <p@paypa1.example>", "subject": "urgent",
+                "body": "verify your password https://bit.ly/xyz"})
+        payload = scan_res.get_json()
+        self.assertEqual(payload["links"][0]["status"], "not_expanded")
+        self.assertIn("auto-flag off", payload["action"])
+        bad = client.post("/api/settings", json={"enable_unshortener": "yes"})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_oauth_state_required_and_host_header_not_reflected(self):
+        client = app.test_client()
+        res = client.get("/api/auth/google/callback?code=fake&state=wrong")
+        self.assertIn("invalid_state", res.headers.get("Location", ""))
+        res = client.get("/api/auth/google/mailbox/callback?code=fake&state=wrong")
+        self.assertIn("invalid_state", res.headers.get("Location", ""))
+        cfg = client.get("/api/auth/config", headers={"Host": "evil.example"}).get_json()
+        self.assertEqual(cfg["base_url"], "https://shieldmail.alnyro.com")
+        self.assertNotIn("google_secret_configured", cfg)
+
+    def test_imap_private_host_blocked(self):
+        from scanner.live_inbox import connect_and_fetch_inbox
+        result = connect_and_fetch_inbox("user@example.test", "pw",
+                                         host="127.0.0.1", port=993, user_id=1)
+        self.assertFalse(result["success"])
+        result = connect_and_fetch_inbox("user@example.test", "pw",
+                                         host="imap.example.test", port=22, user_id=1)
+        self.assertFalse(result["success"])
+
+    def test_long_password_register_and_login(self):
+        client = app.test_client()
+        email = f"r2long-{uuid.uuid4().hex[:8]}@example.test"
+        long_pw = "P@ss" + "x" * 120
+        self.assertEqual(client.post("/api/auth/register",
+                                     json={"email": email, "password": long_pw}).status_code, 200)
+        client2 = app.test_client()
+        self.assertEqual(client2.post("/api/auth/login",
+                                      json={"email": email, "password": long_pw}).status_code, 200)
+        self.assertEqual(client2.post("/api/auth/login",
+                                      json={"email": email, "password": long_pw + "y"}).status_code, 401)
+
+
 if __name__ == "__main__":
     unittest.main()

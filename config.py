@@ -108,6 +108,7 @@ class Config:
 
     # Zero-Permission Forward-to-Scan Dedicated Address
     FORWARD_SCAN_ADDRESS = get_clean_env("FORWARD_SCAN_ADDRESS", "scan@shieldmail-tau.vercel.app")
+    PUBLIC_BASE_URL = get_clean_env("PUBLIC_BASE_URL").rstrip("/")
 
     # Database: PostgreSQL (Supabase / Neon via DATABASE_URL or POSTGRES_URL) with fallback to SQLite
     DATABASE_URL = (

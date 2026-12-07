@@ -952,6 +952,25 @@
 
 
     // Interactive Rules & Security Posture Toggles
+    const RULE_ID_PREFIXES = {
+      r_reply_mismatch: 'RULE-HDR-REPLYTO-14',
+      r_qr_quishing: 'RULE-QUISHING-QR-06',
+      r_prompt_guard: 'RULE-AI-INJECTION-09',
+      r_url_unshorten: 'RULE-URL-SHORTENER-16',
+      r_bec_intent: 'RULE-BEC-WIRE-18'
+    };
+    function persistSecurityPreferences() {
+      fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enable_unshortener: state.security.unshortener,
+          auto_quarantine: state.security.autoQuarantine,
+          disabled_rules: state.rules.filter(r => !r.enabled)
+            .map(r => RULE_ID_PREFIXES[r.id]).filter(Boolean)
+        })
+      }).catch(() => {});
+    }
     window.toggleDetectionRule = function(ruleId) {
       const rule = state.rules.find(r => r.id === ruleId);
       if (rule) {
@@ -960,6 +979,7 @@
         const activeCount = state.rules.filter(r => r.enabled).length;
         const badge = document.getElementById('stat-rules');
         if (badge) badge.textContent = activeCount;
+        persistSecurityPreferences();
         showToast(`Rule '${rule.name}' ${rule.enabled ? 'Enabled' : 'Disabled'}.`);
       }
     };
@@ -968,14 +988,7 @@
       state.security[secKey] = !state.security[secKey];
       updateSecurityPostureUI();
       // Persist to server
-      fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          enable_unshortener: state.security.unshortener,
-          auto_quarantine: state.security.autoQuarantine
-        })
-      }).catch(() => {});
+      persistSecurityPreferences();
       showToast(`Security control '${secKey}' set to ${state.security[secKey] ? 'Active' : 'Disabled'}.`);
     };
 
@@ -2126,7 +2139,7 @@
           <div class="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
             <div class="min-w-0 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
-                <span onclick="scanInboxItem('${m.id}')" title="View threat explanation" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold cursor-pointer ${badgeCls}">${risk}% RISK</span>
+                <span data-msg-id="${escapeHtml(m.id)}" onclick="scanInboxItem(this.dataset.msgId)" title="View threat explanation" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold cursor-pointer ${badgeCls}">${risk}% RISK</span>
                 ${m.deep_scanned ? '<span class="px-2 py-0.5 rounded-md text-[9px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400">Deep scan complete</span>' : ''}
                 <span class="text-[11px] font-mono text-slate-400">${escapeHtml(m.date || 'Recent')}</span>
                 ${(m.badges || []).map(b => {
@@ -2138,11 +2151,11 @@
                   return `<span class="px-2 py-0.5 rounded-md text-[9px] font-semibold border ${bClass}">${escapeHtml(b)}</span>`;
                 }).join(' ')}
               </div>
-              <p onclick="scanInboxItem('${m.id}')" title="View threat explanation" class="text-sm font-semibold text-slate-900 dark:text-white truncate cursor-pointer">${escapeHtml(m.subject)}</p>
+              <p data-msg-id="${escapeHtml(m.id)}" onclick="scanInboxItem(this.dataset.msgId)" title="View threat explanation" class="text-sm font-semibold text-slate-900 dark:text-white truncate cursor-pointer">${escapeHtml(m.subject)}</p>
               <p class="text-xs font-mono text-slate-500 truncate">${escapeHtml(m.sender)}</p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <button onclick="scanInboxItem('${m.id}')" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">${m.deep_scanned ? 'Scan again' : 'Scan'}</button>
+              <button data-msg-id="${escapeHtml(m.id)}" onclick="scanInboxItem(this.dataset.msgId)" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">${m.deep_scanned ? 'Scan again' : 'Scan'}</button>
             </div>
           </div>`;
       }).join('');
@@ -2152,7 +2165,7 @@
     async function scanInboxItem(msgId) {
       showToast(`Initiating deep scan for message #${msgId}...`);
       try {
-        const res = await fetch(`/api/inbox/scan/${msgId}`, { method: "POST" });
+        const res = await fetch(`/api/inbox/scan/${encodeURIComponent(msgId)}`, { method: "POST" });
         const d = await res.json();
         switchView('scanner');
         renderResult(d);

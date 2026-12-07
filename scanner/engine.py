@@ -72,16 +72,21 @@ def assign_rule_id_and_weight(ind: dict, idx: int) -> dict:
 
     return ind_copy
 
-def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
+def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict = None) -> dict:
     """
     Executes the Complete Technical Workflow with Glass-Box Signals and Deterministic Override Lock.
     """
+    prefs = preferences or {}
     # Step 2: Header & Sender Spoofing Check (Rule-Based Engine)
-    header_results = analyze_headers(parsed_email, user_id=user_id)
+    header_results = analyze_headers(
+        parsed_email, user_id=user_id,
+        enable_homoglyph_check=prefs.get("enable_homoglyph_check", True) is not False)
     tech_score = float(header_results["score"])
 
     # Step 3: Link & Attachment Analysis (with Quishing & SSRF defense)
-    link_results = analyze_links_and_attachments(parsed_email, user_id=user_id)
+    link_results = analyze_links_and_attachments(
+        parsed_email, user_id=user_id,
+        enable_unshortener=prefs.get("enable_unshortener", True) is not False)
     link_score = float(link_results["score"])
 
     # Step 4: Gemini AI Threat & Intent Analysis (NLP Layer) with Sender & Brand Context
@@ -137,6 +142,12 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
     # Safe-severity notes (authenticated brand identity) are not threats.
     all_indicators = [assign_rule_id_and_weight(ind, i) for i, ind in enumerate(raw_indicators)
                       if ind.get("severity") != "Safe"]
+    # User-disabled detection rules (Settings toggles) do not contribute
+    # indicators or signal score.
+    _disabled = {str(r) for r in (prefs.get("disabled_rules") or [])}
+    if _disabled:
+        all_indicators = [ind for ind in all_indicators
+                          if not any(ind.get("rule_id", "").startswith(d) for d in _disabled)]
 
     # Step 5: Transparent score = max(weighted dimensions, signal score,
     # graduated override floor). No fixed score: different evidence gives
@@ -210,6 +221,12 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
         or link_results.get("dangerous_attachments_found")
         or link_results.get("quishing_detected")
         or ai_results.get("prompt_injection_detected")
+        # A compromised trusted mailbox asking for credentials/crypto/gift
+        # cards must not be capped to Safe by trust credit.
+        or content_results.get("credential_request_detected")
+        or content_results.get("crypto_giveaway_detected")
+        or content_results.get("gift_card_codes_detected")
+        or content_results.get("bank_details_change_detected")
     )
     trust_applied = bool(trusted_sender and not header_results.get("is_spoofed")
                          and not header_results.get("auth_failed") and not hard_threat)
@@ -244,16 +261,27 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
             findings_points.append(f"Trusted Sender: '{header_results.get('allowlist_entry')}' is on your personal allowlist.")
         if is_official_brand:
             findings_points.append(f"Verified Authentic Sender: Originates from legitimate {brand_title} registered infrastructure ({parsed_email.sender_domain}).")
+        elif header_results.get("spf_status") == "PASS" or header_results.get("dkim_status") == "PASS":
+            findings_points.append(f"Sender Domain: {parsed_email.sender_domain or 'standard address'} passed email authentication checks.")
         else:
-            findings_points.append(f"Authentic Sender Domain: Sender verified as {parsed_email.sender_domain or 'standard address'}.")
+            findings_points.append(f"Sender Domain: No spoofing signals detected for {parsed_email.sender_domain or 'this sender'} (email authentication was not provided, so origin is not independently verified).")
 
         if header_results.get("spf_status") == "PASS":
             findings_points.append("Cryptographic Verification: SPF server authorization passed.")
         if header_results.get("dkim_status") == "PASS":
             findings_points.append("Cryptographic Verification: DKIM digital signature validated.")
 
-        findings_points.append("Link Integrity: All hyperlinks point directly to authenticated official domains without deceptive redirection.")
-        findings_points.append("Payload Security: No suspicious, executable, or macro attachments detected.")
+        _link_statuses = {l.get("status") for l in link_results.get("links", [])}
+        if not link_results.get("links"):
+            findings_points.append("Link Integrity: This email contains no hyperlinks.")
+        elif _link_statuses <= {"clean", "non_web"}:
+            findings_points.append("Link Integrity: No deceptive, shortened, or unverified hyperlinks were detected.")
+        else:
+            findings_points.append("Link Integrity: Some links could not be fully verified — see the inspected links list before clicking.")
+        if parsed_email.attachments and not link_results.get("dangerous_attachments_found"):
+            findings_points.append("Payload Security: Attachments were inspected and none matched dangerous executable/macro/HTML patterns.")
+        elif not parsed_email.attachments:
+            findings_points.append("Payload Security: This email has no attachments.")
         findings_points.append(f"Linguistic Assessment: Genuine service communication ({ai_results.get('summary_verdict', 'Normal non-coercive intent')}).")
         why_not_click_points = findings_points
     else:
@@ -281,7 +309,9 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True) -> dict:
     if is_allowlisted and verdict_label == "Safe":
         action = "Allowed (trusted sender allowlist)"
     elif final_risk_score >= 70:
-        action = "Flagged high risk (not moved — read-only mailbox)"
+        action = ("Flagged high risk (not moved — read-only mailbox)"
+                  if prefs.get("auto_flag", True) is not False
+                  else "High risk detected (auto-flag off in Settings — not flagged)")
     elif final_risk_score >= 31:
         action = "Flagged for review"
     else:

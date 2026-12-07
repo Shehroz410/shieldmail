@@ -146,7 +146,7 @@ def get_registered_domain(domain: str) -> str:
         return ".".join(parts[-2:])
     return clean
 
-def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
+def analyze_links_and_attachments(parsed_email, user_id=None, enable_unshortener: bool = True) -> dict:
     """
     Step 3: Link & Attachment Analysis with Quishing (QR Defense) and SSRF-safe unshortening.
     Tags each signal with a deterministic Glass-Box Rule ID and severity.
@@ -205,8 +205,22 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
             })
             continue
 
-        # Unshorten link with SSRF protection (follow redirects safely)
-        unshorten_res = unshorten_url(url)
+        # Unshorten link with SSRF protection (follow redirects safely).
+        # If the user disabled expansion in Settings, do not fetch the
+        # shortener; report the destination as not expanded instead of clean.
+        if not enable_unshortener and domain in __import__("scanner.unshortener", fromlist=["KNOWN_SHORTENERS"]).KNOWN_SHORTENERS:
+            from scanner.unshortener import validate_url_target as _validate
+            _check = _validate(url)
+            if _check["category"] == "private_ip":
+                unshorten_res = {"resolved_url": url, "was_shortened": True,
+                                 "resolution_status": "ssrf_blocked", "ssrf_blocked": True,
+                                 "block_reason": _check["reason"]}
+            else:
+                unshorten_res = {"resolved_url": url, "was_shortened": True,
+                                 "resolution_status": "not_expanded", "ssrf_blocked": False,
+                                 "block_reason": None}
+        else:
+            unshorten_res = unshorten_url(url)
         final_url = unshorten_res["resolved_url"]
         final_domain = extract_domain_from_url(final_url)
         resolution_status = unshorten_res.get("resolution_status", "")
@@ -243,6 +257,10 @@ def analyze_links_and_attachments(parsed_email, user_id=None) -> dict:
                 "weight": 20
             })
             link_reasons.append("Shortened link destination could not be verified — treat as suspicious")
+        elif resolution_status == "not_expanded":
+            link_status = "not_expanded"
+            link_risk += 20
+            link_reasons.append("Shortened link not expanded (disabled in Settings) — destination unknown")
         elif resolution_status == "dns_unverified":
             link_status = "unverified"
             link_risk += 20

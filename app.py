@@ -4,6 +4,8 @@ import time
 import logging
 import re
 import urllib.parse
+import secrets as _secrets
+import hmac as _hmac
 from collections import defaultdict
 from flask import Flask, render_template, request, jsonify, send_from_directory, session, redirect
 from config import Config, BASE_DIR
@@ -87,6 +89,73 @@ def check_rate_limit(client_ip: str) -> bool:
     _RATE_LIMIT_STORE[client_ip].append(now)
     return True
 
+# ----------------- Input validation helpers -----------------
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+_DOMAIN_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$")
+_KNOWN_RULE_PREFIXES = {
+    "RULE-HDR-REPLYTO-14", "RULE-QUISHING-QR-06", "RULE-QUISHING-QR-08",
+    "RULE-AI-INJECTION-09", "RULE-URL-SHORTENER-16", "RULE-BEC-WIRE-18",
+}
+
+def _json_dict() -> dict:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+def _str_field(data: dict, key: str, default: str = "", max_len: int = 1000):
+    """String field or None when the client sent a wrong JSON type."""
+    value = data.get(key, default)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        return None
+    return value[:max_len]
+
+_AUTH_ATTEMPTS = defaultdict(list)
+def _auth_rate_limited(key: str, limit: int = 10, window: int = 300) -> bool:
+    now = time.time()
+    attempts = [ts for ts in _AUTH_ATTEMPTS[key] if now - ts < window]
+    _AUTH_ATTEMPTS[key] = attempts
+    if len(attempts) >= limit:
+        return True
+    attempts.append(now)
+    return False
+
+def _scan_preferences() -> dict:
+    return {
+        "enable_unshortener": session.get("pref_unshorten", True),
+        "enable_homoglyph_check": session.get("pref_homoglyph", True),
+        "auto_flag": session.get("pref_auto_flag", True),
+        "disabled_rules": session.get("pref_disabled_rules", []),
+    }
+
+def _new_oauth_state(key: str) -> str:
+    state = _secrets.token_urlsafe(24)
+    session[key] = state
+    session.modified = True
+    return state
+
+def _verify_oauth_state(key: str) -> bool:
+    expected = session.pop(key, None)
+    provided = request.args.get("state", "")
+    return bool(expected and provided and _hmac.compare_digest(str(expected), str(provided)))
+
+@app.errorhandler(400)
+@app.errorhandler(404)
+@app.errorhandler(405)
+@app.errorhandler(413)
+@app.errorhandler(415)
+def _api_error_json(err):
+    if request.path.startswith("/api/"):
+        return jsonify({"success": False, "error": err.name}), err.code
+    return err
+
+@app.errorhandler(500)
+def _api_500_json(err):
+    logger.exception("Unhandled error on %s", request.path)
+    if request.path.startswith("/api/"):
+        return jsonify({"success": False, "error": "Internal server error."}), 500
+    return err
+
 # ----------------- OWASP Security Headers Middleware -----------------
 @app.after_request
 def apply_security_headers(response):
@@ -141,15 +210,24 @@ def serve_google_verification():
 
 # ----------------- Core Views & Host Detection -----------------
 def get_base_url() -> str:
+    """Public root URL for OAuth redirects.
+
+    Host headers are attacker-controlled, so only known deployment hosts
+    are reflected; anything else falls back to the canonical domain.
+    Set PUBLIC_BASE_URL in the environment to override.
     """
-    Dynamically builds the public root URL respecting ProxyFix, X-Forwarded-Proto,
-    and X-Forwarded-Host. Works seamlessly on https://shieldmail.alnyro.com,
-    https://shieldmail-tau.vercel.app, and localhost.
-    """
-    proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip() or request.scheme
-    host = request.headers.get("X-Forwarded-Host", "").split(",")[0].strip() or request.host
-    if "vercel.app" in host or "alnyro.com" in host or request.is_secure:
-        proto = "https"
+    if getattr(Config, "PUBLIC_BASE_URL", ""):
+        return Config.PUBLIC_BASE_URL
+    host = request.headers.get("X-Forwarded-Host", "").split(",")[0].strip().lower() or request.host.lower()
+    hostname = host.split(":")[0]
+    allowed = (
+        hostname == "shieldmail.alnyro.com"
+        or hostname.endswith(".vercel.app")
+        or hostname in ("localhost", "127.0.0.1")
+    )
+    if not allowed:
+        return "https://shieldmail.alnyro.com"
+    proto = "http" if hostname in ("localhost", "127.0.0.1") and not request.is_secure else "https"
     return f"{proto}://{host}".rstrip("/")
 
 @app.route("/")
@@ -167,12 +245,17 @@ def terms():
 # ----------------- Dual Authentication API -----------------
 @app.route("/api/auth/register", methods=["POST"])
 def auth_register():
-    data = request.get_json() or {}
-    email = data.get("email", "").strip()
-    password = data.get("password", "").strip()
-    name = data.get("name", "").strip()
+    if _auth_rate_limited(f"register:{request.remote_addr}"):
+        return jsonify({"success": False, "error": "Too many attempts. Please wait a few minutes."}), 429
+    data = _json_dict()
+    email = _str_field(data, "email", max_len=254)
+    password = _str_field(data, "password", max_len=256)
+    name = _str_field(data, "name", max_len=120)
+    if email is None or password is None or name is None:
+        return jsonify({"success": False, "error": "Invalid request fields."}), 400
+    email, name = email.strip().lower(), name.strip()
 
-    if not email or "@" not in email:
+    if not _EMAIL_RE.match(email):
         return jsonify({"success": False, "error": "A valid email address is required."}), 400
     if not password or len(password) < 6:
         return jsonify({"success": False, "error": "Password must be at least 6 characters long."}), 400
@@ -197,9 +280,14 @@ def auth_register():
 
 @app.route("/api/auth/login", methods=["POST"])
 def auth_login():
-    data = request.get_json() or {}
-    email = data.get("email", "").strip()
-    password = data.get("password", "").strip()
+    data = _json_dict()
+    email = _str_field(data, "email", max_len=254)
+    password = _str_field(data, "password", max_len=256)
+    if email is None or password is None:
+        return jsonify({"success": False, "error": "Invalid request fields."}), 400
+    email = email.strip().lower()
+    if _auth_rate_limited(f"login:{request.remote_addr}:{email}"):
+        return jsonify({"success": False, "error": "Too many login attempts. Please wait a few minutes."}), 429
 
     if not email or not password:
         return jsonify({"success": False, "error": "Email and password are required."}), 400
@@ -238,7 +326,6 @@ def auth_config():
     return jsonify({
         "google_client_id": client_id,
         "google_oauth_enabled": bool(client_id),
-        "google_secret_configured": bool(get_google_client_secret()),
         "microsoft_client_id": Config.MICROSOFT_CLIENT_ID,
         "microsoft_oauth_enabled": bool(Config.MICROSOFT_CLIENT_ID),
         "base_url": base,
@@ -255,8 +342,6 @@ def auth_config():
             "connections will not persist. Set SECRET_KEY and ENCRYPTION_KEY "
             "environment variables in the hosting dashboard."
         ),
-        "database_type": "PostgreSQL" if is_postgres() else "SQLite",
-        "gemini_model": Config.GEMINI_MODEL
     })
 
 @app.route("/api/auth/google/login", methods=["GET"])
@@ -273,7 +358,8 @@ def google_web_login():
         "response_type": "code",
         "scope": "openid email profile",
         "access_type": "online",
-        "prompt": "select_account"
+        "prompt": "select_account",
+        "state": _new_oauth_state("oauth_state_google_login")
     }
     auth_url = f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}"
     return redirect(auth_url)
@@ -285,6 +371,8 @@ def google_web_callback():
     error = request.args.get("error")
     if error or not code:
         return redirect("/?auth_error=cancelled")
+    if not _verify_oauth_state("oauth_state_google_login"):
+        return redirect("/?auth_error=invalid_state")
 
     client_id = get_google_client_id()
     client_secret = get_google_client_secret()
@@ -481,7 +569,7 @@ def google_mailbox_direct_login():
         "scope": "https://www.googleapis.com/auth/gmail.readonly email profile openid",
         "access_type": "offline",
         "prompt": "consent",
-        "state": f"user_{session.get('user_id', 'anon')}"
+        "state": _new_oauth_state("oauth_state_google_mailbox")
     }
     auth_url = f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}"
     return redirect(auth_url)
@@ -501,7 +589,7 @@ def google_mailbox_oauth_url():
         "scope": "https://www.googleapis.com/auth/gmail.readonly email profile openid",
         "access_type": "offline",
         "prompt": "consent",
-        "state": f"user_{session.get('user_id', 'anon')}"
+        "state": _new_oauth_state("oauth_state_google_mailbox")
     }
     auth_url = f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}"
     return jsonify({"url": auth_url})
@@ -512,6 +600,8 @@ def google_mailbox_oauth_callback():
     error = request.args.get("error")
     if error or not code:
         return redirect(f"/?mailbox_error={urllib.parse.quote(error or 'cancelled')}#inbox")
+    if not _verify_oauth_state("oauth_state_google_mailbox"):
+        return redirect("/?mailbox_error=invalid_state#inbox")
 
     client_id = get_google_client_id()
     client_secret = get_google_client_secret()
@@ -620,7 +710,7 @@ def microsoft_mailbox_direct_login():
         "redirect_uri": redirect_uri,
         "response_mode": "query",
         "scope": "openid offline_access https://graph.microsoft.com/Mail.Read User.Read",
-        "state": f"user_{session.get('user_id', 'anon')}"
+        "state": _new_oauth_state("oauth_state_microsoft_mailbox")
     }
     auth_url = f"https://login.microsoftonline.com/{Config.MICROSOFT_TENANT_ID}/oauth2/v2.0/authorize?{urllib.parse.urlencode(params)}"
     return redirect(auth_url)
@@ -638,7 +728,7 @@ def microsoft_mailbox_oauth_url():
         "redirect_uri": redirect_uri,
         "response_mode": "query",
         "scope": "openid offline_access https://graph.microsoft.com/Mail.Read User.Read",
-        "state": f"user_{session.get('user_id', 'anon')}"
+        "state": _new_oauth_state("oauth_state_microsoft_mailbox")
     }
     auth_url = f"https://login.microsoftonline.com/{Config.MICROSOFT_TENANT_ID}/oauth2/v2.0/authorize?{urllib.parse.urlencode(params)}"
     return jsonify({"url": auth_url})
@@ -648,6 +738,10 @@ def microsoft_mailbox_oauth_callback():
     code = request.args.get("code")
     if not code:
         return redirect("/?mailbox_error=cancelled#inbox")
+    if not _verify_oauth_state("oauth_state_microsoft_mailbox"):
+        return redirect("/?mailbox_error=invalid_state#inbox")
+    if not session.get("user_id"):
+        return redirect("/?mailbox_error=sign_in_first#inbox")
 
     redirect_uri = Config.MICROSOFT_REDIRECT_URI or f"{get_base_url()}/api/auth/microsoft/mailbox/callback"
     try:
@@ -694,19 +788,30 @@ def save_and_connect_mailbox():
     if not user_id:
         return jsonify({"success": False, "error": "Sign in before connecting a mailbox."}), 401
 
-    data = request.get_json() or {}
-    email_addr = data.get("email", "").strip()
-    password = data.get("password", "").strip()
-    host = data.get("host", "").strip()
+    data = _json_dict()
+    email_addr = _str_field(data, "email", max_len=254)
+    password = _str_field(data, "password", max_len=256)
+    host = _str_field(data, "host", max_len=253)
+    provider = _str_field(data, "provider", default="imap", max_len=32)
     port = data.get("port", 993)
-    provider = data.get("provider", "imap")
+    if email_addr is None or password is None or host is None or provider is None:
+        return jsonify({"success": False, "error": "Invalid request fields."}), 400
+    email_addr, host = email_addr.strip().lower(), host.strip().lower()
+    if provider not in ("imap", "gmail", "outlook", "yahoo", "zoho", "icloud"):
+        provider = "imap"
+    if not isinstance(port, int) or isinstance(port, bool) or port != 993:
+        return jsonify({"success": False, "error": "Only IMAP over SSL (port 993) is supported."}), 400
+    if host and not _DOMAIN_RE.match(host):
+        return jsonify({"success": False, "error": "Enter a valid IMAP host name."}), 400
 
-    if not email_addr or not password:
-        return jsonify({"success": False, "error": "Email address and App-Specific Password are required."}), 400
+    if not _EMAIL_RE.match(email_addr) or not password:
+        return jsonify({"success": False, "error": "A valid email address and App-Specific Password are required."}), 400
 
     test_res = connect_and_fetch_inbox(email_addr, password, host or None, port=port, limit=10, user_id=user_id)
     if not test_res.get("success"):
-        return jsonify({"success": False, "error": test_res.get("error", "Failed to connect to mailbox.")}), 400
+        # Do not leak internal connection details (SSRF/port-scan oracle).
+        logger.info("[IMAP] connect failed user_id=%s host=%s", user_id, host or "auto")
+        return jsonify({"success": False, "error": "Failed to connect to the mailbox server. Check the host, email, and app password."}), 400
 
     mb_id = add_user_mailbox(
         user_id=user_id,
@@ -749,14 +854,19 @@ def scan_forwarded_webhook():
     if not check_rate_limit(client_ip):
         return jsonify({"error": "Rate limit exceeded."}), 429
 
-    raw_body = request.get_data()
+    raw_body = request.get_data(cache=False)
     if not raw_body:
         return jsonify({"error": "No email payload received."}), 400
+    if len(raw_body) > 2_000_000:
+        return jsonify({"error": "Email payload too large (max 2 MB)."}), 413
 
     parsed = parse_eml_bytes(raw_body)
+    if not (parsed.sender_address or parsed.subject):
+        return jsonify({"error": "Payload did not contain a readable email (missing From/Subject)."}), 400
     parsed.input_type = "forwarded_scan"
     user_id = session.get("user_id")
-    result = run_full_scan(parsed, user_id=user_id, save_to_db=True)
+    result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
+                           preferences=_scan_preferences())
     return jsonify({
         "success": True,
         "message": "Forwarded email analyzed successfully.",
@@ -772,12 +882,18 @@ def scan_direct():
     if not check_rate_limit(client_ip):
         return jsonify({"error": "Rate limit exceeded. Please wait a minute before running more scans."}), 429
 
-    data = request.get_json() or {}
-    sender = data.get("sender", "").strip()
-    subject = data.get("subject", "").strip()
-    body = data.get("body", "").strip()
-    reply_to = data.get("reply_to", "").strip()
+    data = _json_dict()
+    sender = _str_field(data, "sender", max_len=500)
+    subject = _str_field(data, "subject", max_len=500)
+    body = _str_field(data, "body", max_len=250_000)
+    reply_to = _str_field(data, "reply_to", max_len=500)
     attachments = data.get("attachments", [])
+    if sender is None or subject is None or body is None or reply_to is None:
+        return jsonify({"error": "Invalid request fields."}), 400
+    sender, subject, body, reply_to = sender.strip(), subject.strip(), body.strip(), reply_to.strip()
+    if not isinstance(attachments, list) or len(attachments) > 25 or \
+            any(not isinstance(a, str) or len(a) > 255 for a in attachments):
+        return jsonify({"error": "Attachments must be a list of up to 25 file names."}), 400
 
     if not sender and not body:
         return jsonify({"error": "Please provide either a Sender or Email Content."}), 400
@@ -791,7 +907,8 @@ def scan_direct():
     )
     
     user_id = session.get("user_id")
-    result = run_full_scan(parsed, user_id=user_id, save_to_db=True)
+    result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
+                           preferences=_scan_preferences())
     return jsonify(result)
 
 @app.route("/api/scan/eml", methods=["POST"])
@@ -807,14 +924,21 @@ def scan_eml():
     if file.filename == "":
         return jsonify({"error": "No selected file."}), 400
 
-    if not file.filename.lower().endswith((".eml", ".msg", ".txt")):
+    if not file.filename.lower().endswith((".eml", ".txt")):
         return jsonify({"error": "Only .eml files are supported."}), 400
 
-    eml_bytes = file.read()
+    eml_bytes = file.read(10_000_001)
+    if len(eml_bytes) > 10_000_000:
+        return jsonify({"error": "File too large (max 10 MB)."}), 413
+    if not eml_bytes.strip():
+        return jsonify({"error": "The uploaded file is empty."}), 400
     parsed = parse_eml_bytes(eml_bytes)
-    
+    if not (parsed.sender_address or parsed.subject):
+        return jsonify({"error": "That file does not contain a readable email (missing From/Subject)."}), 400
+
     user_id = session.get("user_id")
-    result = run_full_scan(parsed, user_id=user_id, save_to_db=True)
+    result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
+                           preferences=_scan_preferences())
     return jsonify(result)
 
 # ----------------- Live Inbox, Campaigns & Auto-Quarantine -----------------
@@ -958,7 +1082,8 @@ def _auto_scan_unscanned_messages(user_id: int, fetched_emails: list, limit: int
             continue
         parsed.input_type = "mailbox_sync"
         try:
-            result = run_full_scan(parsed, user_id=user_id, save_to_db=True)
+            result = run_full_scan(parsed, user_id=user_id, save_to_db=True,
+                                   preferences=_scan_preferences())
             update_mailbox_message_risk(
                 user_id,
                 msg_id,
@@ -1270,7 +1395,8 @@ def scan_inbox_item(msg_id):
         return jsonify({"error": "Inbox message not found or Gmail authorization expired. Please sync or reconnect your mailbox."}), 404
 
     parsed.input_type = "mailbox_sync"
-    result = run_full_scan(parsed, user_id=user_id, save_to_db=True)
+    result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
+                           preferences=_scan_preferences())
     update_mailbox_message_risk(user_id, msg_id, result.get("final_risk_score", 0), result.get("verdict", "Safe"), action=result.get("action"))
     return jsonify(result)
 
@@ -1282,9 +1408,12 @@ def quarantine_campaign():
     user_id = session.get("user_id")
     if not user_id:
         return jsonify({"success": False, "error": "Sign in to flag campaign emails."}), 401
-    data = request.get_json() or {}
+    data = _json_dict()
     email_ids = data.get("email_ids", [])
-    campaign_theme = data.get("theme", "Correlated Phishing Attack")
+    campaign_theme = _str_field(data, "theme", default="Correlated Phishing Attack", max_len=200)
+    if campaign_theme is None or not isinstance(email_ids, list) or len(email_ids) > 100 or \
+            any(not isinstance(e, str) or len(e) > 200 for e in email_ids):
+        return jsonify({"success": False, "error": "email_ids must be a list of up to 100 message IDs."}), 400
     action = "Flagged high risk (not moved — read-only mailbox)"
     flagged = flag_mailbox_messages(user_id, email_ids, action)
     return jsonify({
@@ -1299,7 +1428,7 @@ def quarantine_campaign():
 # ----------------- History & Audit Log (Tenant Isolated) -----------------
 @app.route("/api/history", methods=["GET"])
 def history():
-    limit = request.args.get("limit", 50, type=int)
+    limit = max(1, min(200, request.args.get("limit", 50, type=int) or 50))
     user_id = session.get("user_id")
     if not user_id:
         return jsonify({"history": []})
@@ -1342,12 +1471,18 @@ def domains_route():
     if request.method == "POST":
         if not user_id:
             return jsonify({"error": "Sign in to manage your personal blacklist."}), 401
-        data = request.get_json() or {}
-        domain = data.get("domain", "").strip()
-        reason = data.get("reason", "Custom flagged threat").strip()
-        risk_level = data.get("risk_level", "High")
-        if not domain:
-            return jsonify({"error": "Domain is required."}), 400
+        data = _json_dict()
+        domain = _str_field(data, "domain", max_len=253)
+        reason = _str_field(data, "reason", default="Custom flagged threat", max_len=300)
+        risk_level = _str_field(data, "risk_level", default="High", max_len=20)
+        if domain is None or reason is None or risk_level is None:
+            return jsonify({"error": "Invalid request fields."}), 400
+        domain = domain.strip().lower().removeprefix("www.")
+        reason = reason.strip() or "Custom flagged threat"
+        if risk_level not in ("Low", "Medium", "High", "Critical"):
+            risk_level = "High"
+        if not _DOMAIN_RE.match(domain):
+            return jsonify({"error": "Enter a valid domain (e.g. evil.example.com)."}), 400
         
         # New additions always belong to the user's personal blacklist
         add_reported_domain(domain, reason, risk_level, is_global=False, user_id=user_id)
@@ -1363,9 +1498,14 @@ def allowlist_route():
     if request.method == "POST":
         if not user_id:
             return jsonify({"error": "Sign in to manage your trusted sender allowlist."}), 401
-        data = request.get_json() or {}
-        entry = (data.get("entry") or data.get("domain") or "").strip()
-        reason = (data.get("reason") or "Trusted sender").strip()
+        data = _json_dict()
+        entry = _str_field(data, "entry", max_len=254)
+        if not entry:
+            entry = _str_field(data, "domain", max_len=254)
+        reason = _str_field(data, "reason", default="Trusted sender", max_len=300)
+        if entry is None or reason is None:
+            return jsonify({"error": "Invalid request fields."}), 400
+        entry, reason = entry.strip(), reason.strip() or "Trusted sender"
         if not entry:
             return jsonify({"error": "Sender email or domain is required."}), 400
         entry_id = add_allowlist_entry(user_id, entry, reason)
@@ -1379,7 +1519,8 @@ def remove_allowlist_route(entry_id):
     user_id = session.get("user_id")
     if not user_id:
         return jsonify({"error": "Sign in to manage your trusted sender allowlist."}), 401
-    delete_allowlist_entry(entry_id, user_id=user_id)
+    if not delete_allowlist_entry(entry_id, user_id=user_id):
+        return jsonify({"error": "Trusted sender not found."}), 404
     return jsonify({"message": "Trusted sender removed successfully."})
 
 @app.route("/api/domains/<int:domain_id>", methods=["DELETE"])
@@ -1387,7 +1528,8 @@ def remove_domain_route(domain_id):
     user_id = session.get("user_id")
     if not user_id:
         return jsonify({"error": "Sign in to manage your personal blacklist."}), 401
-    delete_reported_domain(domain_id, user_id=user_id)
+    if not delete_reported_domain(domain_id, user_id=user_id):
+        return jsonify({"error": "Domain not found in your blacklist."}), 404
     return jsonify({"message": "Domain removed successfully."})
 
 # ----------------- Quick Test Samples & Templates -----------------
@@ -1576,30 +1718,52 @@ def get_stats():
 @app.route("/api/settings", methods=["GET", "POST"])
 def settings_handler():
     if request.method == "POST":
-        data = request.get_json() or {}
-        session["pref_unshorten"] = data.get("enable_unshortener", True)
-        session["pref_homoglyph"] = data.get("enable_homoglyph_check", True)
-        session["pref_auto_flag"] = data.get("auto_quarantine", True)
+        data = _json_dict()
+        for key, session_key in (("enable_unshortener", "pref_unshorten"),
+                                 ("enable_homoglyph_check", "pref_homoglyph"),
+                                 ("auto_quarantine", "pref_auto_flag"),
+                                 ("auto_flag", "pref_auto_flag")):
+            if key in data:
+                if not isinstance(data[key], bool):
+                    return jsonify({"success": False, "error": f"{key} must be true or false."}), 400
+                session[session_key] = data[key]
+        if "disabled_rules" in data:
+            rules = data["disabled_rules"]
+            if not isinstance(rules, list) or len(rules) > 20:
+                return jsonify({"success": False, "error": "disabled_rules must be a list."}), 400
+            session["pref_disabled_rules"] = [r for r in rules if r in _KNOWN_RULE_PREFIXES]
+        session.modified = True
+        prefs = _scan_preferences()
         return jsonify({
             "success": True,
             "message": "Security preferences saved.",
             "preferences": {
-                "enable_unshortener": session.get("pref_unshorten", True),
-                "enable_homoglyph_check": session.get("pref_homoglyph", True),
-                "auto_quarantine": session.get("pref_auto_flag", True),
+                "enable_unshortener": prefs["enable_unshortener"],
+                "enable_homoglyph_check": prefs["enable_homoglyph_check"],
+                "auto_quarantine": prefs["auto_flag"],
+                "auto_flag": prefs["auto_flag"],
+                "disabled_rules": prefs["disabled_rules"],
                 "mailbox_access": "read-only (flagging only, mail is never moved)"
             }
         })
-    else:
-        return jsonify({
-            "gemini_active": bool(Config.GEMINI_API_KEY),
-            "safe_browsing_active": bool(Config.SAFE_BROWSING_API_KEY),
-            "vault_encrypted": True,
-            "database_type": "PostgreSQL" if Config.DATABASE_URL else "SQLite",
-            "model": Config.GEMINI_MODEL,
-            "encryption_standard": "AES-256-GCM (Envelope Encryption)",
-            "zero_body_storage": True
-        })
+    prefs = _scan_preferences()
+    return jsonify({
+        "gemini_active": bool(Config.GEMINI_API_KEY),
+        "safe_browsing_active": bool(Config.SAFE_BROWSING_API_KEY),
+        "vault_encrypted": True,
+        "database_type": "PostgreSQL" if Config.DATABASE_URL else "SQLite",
+        "model": Config.GEMINI_MODEL,
+        "encryption_standard": "AES-256-GCM (Envelope Encryption)",
+        "zero_body_storage": True,
+        "session_persistence_stable": bool(getattr(Config, "SESSION_PERSISTENCE_STABLE", False)),
+        "preferences": {
+            "enable_unshortener": prefs["enable_unshortener"],
+            "enable_homoglyph_check": prefs["enable_homoglyph_check"],
+            "auto_quarantine": prefs["auto_flag"],
+            "auto_flag": prefs["auto_flag"],
+            "disabled_rules": prefs["disabled_rules"],
+        }
+    })
 
 if __name__ == "__main__":
     print("==================================================")
@@ -1607,4 +1771,4 @@ if __name__ == "__main__":
     print(" Dual Auth + Envelope Encryption + SSRF Defense Active")
     print(" Access Dashboard at: http://127.0.0.1:5000")
     print("==================================================")
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    app.run(host="127.0.0.1", port=5000, debug=os.environ.get("FLASK_DEBUG") == "1")

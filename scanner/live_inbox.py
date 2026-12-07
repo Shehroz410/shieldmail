@@ -294,9 +294,18 @@ def connect_and_fetch_inbox(
 
     if not host:
         host, port = get_imap_host_by_provider(username)
+    host = str(host).strip().lower()
+    # SSRF guard: IMAP connect must never reach internal/private hosts or
+    # arbitrary ports (authenticated port-scan oracle otherwise).
+    if port != 993:
+        return {"success": False, "error": "Only IMAP over SSL (port 993) is supported."}
+    from scanner.unshortener import validate_url_target
+    check = validate_url_target(f"https://{host}/")
+    if check["category"] != "ok":
+        return {"success": False, "error": "IMAP host is not a public mail server."}
 
     try:
-        mail = imaplib.IMAP4_SSL(host, port)
+        mail = imaplib.IMAP4_SSL(host, port, timeout=10)
         mail.login(username, password)
         mail.select("INBOX", readonly=True)
 

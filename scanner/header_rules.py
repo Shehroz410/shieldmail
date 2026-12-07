@@ -176,7 +176,7 @@ def normalize_lookalike(domain_name: str) -> str:
     norm = norm.replace("5", "s")
     return norm
 
-def check_lookalike_domain(domain: str) -> dict:
+def check_lookalike_domain(domain: str, enable_homoglyph_check: bool = True) -> dict:
     """Check if domain is a typosquatting / lookalike clone of a known brand."""
     if not domain:
         return None
@@ -188,8 +188,9 @@ def check_lookalike_domain(domain: str) -> dict:
     if is_official:
         return None
 
-    # Check homoglyphs first
-    has_homo, decoded_dom, char_desc = detect_homoglyphs(clean_dom)
+    # Check homoglyphs first (user-toggleable in Settings)
+    has_homo, decoded_dom, char_desc = (
+        detect_homoglyphs(clean_dom) if enable_homoglyph_check else (False, clean_dom, ""))
     if has_homo:
         for brand, target_dom in KNOWN_BRANDS.items():
             if brand in decoded_dom:
@@ -241,7 +242,7 @@ def check_lookalike_domain(domain: str) -> dict:
 
     return None
 
-def analyze_headers(parsed_email, user_id=None) -> dict:
+def analyze_headers(parsed_email, user_id=None, enable_homoglyph_check: bool = True) -> dict:
     """
     Step 2: Header & Sender Spoofing Check (Rule-Based Engine)
     Returns:
@@ -339,7 +340,7 @@ def analyze_headers(parsed_email, user_id=None) -> dict:
             })
 
     # 4. Lookalike & Homoglyph Domains (Typosquatting Check)
-    lookalike_info = check_lookalike_domain(sender_domain)
+    lookalike_info = check_lookalike_domain(sender_domain, enable_homoglyph_check=enable_homoglyph_check)
     if lookalike_info:
         technical_penalties += 85
         is_spoofed = True
@@ -350,7 +351,7 @@ def analyze_headers(parsed_email, user_id=None) -> dict:
         })
 
     if reply_to_domain and reply_to_domain != sender_domain:
-        rt_lookalike = check_lookalike_domain(reply_to_domain)
+        rt_lookalike = check_lookalike_domain(reply_to_domain, enable_homoglyph_check=enable_homoglyph_check)
         if rt_lookalike:
             technical_penalties += 85
             indicators.append({

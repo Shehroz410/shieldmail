@@ -98,11 +98,14 @@ def execute_sql(query: str, params=(), fetchone=False, fetchall=False, commit=Tr
             rows = cursor.fetchall()
             result = [dict(r) for r in rows]
 
+        rowcount = cursor.rowcount
         if commit:
             conn.commit()
 
         if return_lastrowid:
             return last_id
+        if not fetchone and not fetchall:
+            return rowcount
         return result
     except Exception as e:
         if commit:
@@ -123,6 +126,10 @@ def hash_password(password: str, salt: str = None) -> tuple[str, str]:
     Returns (hash_string, salt_string).
     """
     if HAS_BCRYPT:
+        # bcrypt only uses the first 72 bytes (and newer versions raise on
+        # longer input): pre-hash long passwords so they work and differ.
+        if len(password.encode("utf-8")) > 72:
+            password = hashlib.sha256(password.encode("utf-8")).hexdigest()
         salt_bytes = bcrypt.gensalt(rounds=12)
         pwd_hash = bcrypt.hashpw(password.encode("utf-8"), salt_bytes).decode("utf-8")
         return pwd_hash, salt_bytes.decode("utf-8")
@@ -146,6 +153,8 @@ def verify_password(password: str, stored_hash: str, salt: str) -> bool:
     if stored_hash.startswith("$2b$") or stored_hash.startswith("$2a$"):
         if HAS_BCRYPT:
             try:
+                if len(password.encode("utf-8")) > 72:
+                    password = hashlib.sha256(password.encode("utf-8")).hexdigest()
                 return bcrypt.checkpw(password.encode("utf-8"), stored_hash.encode("utf-8"))
             except Exception:
                 return False
@@ -669,8 +678,8 @@ def get_mailbox_with_decrypted_creds(mailbox_id: int, user_id: int = None) -> di
     return mb
 
 def delete_user_mailbox(mailbox_id: int, user_id: int) -> bool:
-    execute_sql("DELETE FROM user_mailboxes WHERE id = ? AND user_id = ?", (mailbox_id, user_id))
-    return True
+    return bool(execute_sql(
+        "DELETE FROM user_mailboxes WHERE id = ? AND user_id = ?", (mailbox_id, user_id)))
 
 # ----------------- Scan History & Audit Log (Tenant-Isolated, Zero Body Storage) -----------------
 
@@ -822,9 +831,12 @@ def add_reported_domain(domain, reason, risk_level="High", is_global=False, user
             VALUES (?, ?, ?, ?, ?)
         """, (clean_domain, reason, risk_level, 1 if is_global else 0, user_id), return_lastrowid=True)
 
-def delete_reported_domain(domain_id, user_id=None):
-    if user_id:
-        execute_sql("DELETE FROM reported_domains WHERE id = ? AND user_id = ? AND is_global = 0", (domain_id, user_id))
+def delete_reported_domain(domain_id, user_id=None) -> bool:
+    if not user_id:
+        return False
+    return bool(execute_sql(
+        "DELETE FROM reported_domains WHERE id = ? AND user_id = ? AND is_global = 0",
+        (domain_id, user_id)))
 
 # ----------------- Trusted Sender Allowlist (per-user) -----------------
 
@@ -867,9 +879,11 @@ def add_allowlist_entry(user_id: int, entry: str, reason: str = "Trusted sender"
         (user_id, clean, entry_type, reason), return_lastrowid=True,
     )
 
-def delete_allowlist_entry(entry_id, user_id=None):
-    if user_id:
-        execute_sql("DELETE FROM trusted_senders WHERE id = ? AND user_id = ?", (entry_id, user_id))
+def delete_allowlist_entry(entry_id, user_id=None) -> bool:
+    if not user_id:
+        return False
+    return bool(execute_sql(
+        "DELETE FROM trusted_senders WHERE id = ? AND user_id = ?", (entry_id, user_id)))
 
 def find_allowlist_match(user_id, sender_address: str = "", sender_domain: str = ""):
     """Return the matching allowlist row for a sender, or None."""

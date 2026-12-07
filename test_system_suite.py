@@ -114,7 +114,9 @@ class SystemTestSuite(unittest.TestCase):
             ("OK", [b"101"]),
             ("OK", [(b"101 (UID 101 RFC822)", raw_message, b")")]),
         ]
-        with patch("scanner.live_inbox.imaplib.IMAP4_SSL", return_value=fake_mail):
+        with patch("scanner.live_inbox.imaplib.IMAP4_SSL", return_value=fake_mail), \
+             patch("scanner.unshortener.validate_url_target",
+                   return_value={"safe": True, "category": "ok", "reason": "93.184.216.34"}):
             result = connect_and_fetch_inbox(
                 "user@example.test",
                 "app-password",

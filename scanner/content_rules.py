@@ -55,7 +55,7 @@ CRYPTO_GIVEAWAY = re.compile(
 )
 BANK_DETAILS_CHANGE = re.compile(
     r"\b(update|change|changed|new|revised)\b[^.]{0,50}"
-    r"\b(bank\s+(account|details)|account\s+details|payment\s+details|remittance\s+account)\b"
+    r"\b(bank\s+(account|details)|account\s+details|remittance\s+account)\b"
     r"|\b(bank\s+details|account\s+details)\b[^.]{0,40}\b(changed|updated|new)\b",
     re.IGNORECASE,
 )
