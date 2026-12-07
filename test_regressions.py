@@ -1417,5 +1417,248 @@ class Round6RegressionTests(unittest.TestCase):
                 browser.close()
 
 
+
+class ScamCheckerTests(unittest.TestCase):
+    """Universal Scam Checker (WhatsApp/SMS/link/number) + Roman Urdu."""
+
+    @classmethod
+    def setUpClass(cls):
+        database.init_db()
+        cls.client = app.test_client()
+
+    def check(self, text):
+        from scanner.scam_checker import analyze_scam_input
+        with mocked_network():
+            return analyze_scam_input(text)
+
+    def rule_ids(self, result):
+        return {i["rule_id"] for i in result["indicators"]}
+
+    def test_pakistan_scam_patterns(self):
+        cases = [
+            ("JazzCash: apka account band ho jayega, OTP batain",
+             "RULE-PK-OTP-30", 70),
+            ("EasyPaisa account verify karain warna band ho jayega",
+             "RULE-PK-WALLET-31", 31),
+            ("HBL: Your bank account has been blocked, verify now",
+             "RULE-PK-BANKBLOCK-32", 31),
+            ("Mubarak ho BISP se Rs 25000 inaam jeeta hai, processing fee bhejain",
+             "RULE-PK-PRIZE-33", 70),
+            ("Your parcel is held at customs, pay delivery fee to release",
+             "RULE-PK-PARCEL-34", 31),
+            ("Ghar bethay online job, rozana 5000 kamao, task earning, registration fee 500",
+             "RULE-PK-JOB-35", 31),
+            ("Investment plan: paisay double, 100% profit guarantee",
+             "RULE-PK-INVEST-36", 70),
+            ("Ami mein mushkil mein hoon, ye mera naya number hai, paisay bhej do",
+             "RULE-PK-FAMILY-37", 70),
+            ("PTA: Apki SIM band ho jayegi, SIM re-verification ke liye link kholain",
+             "RULE-PK-SIM-38", 31),
+            ("Bijli ka bill jama na karaya to connection kat diya jayega, abhi pay karain",
+             "RULE-PK-BILL-39", 31),
+        ]
+        for text, rule, floor in cases:
+            with self.subTest(text=text):
+                result = self.check(text)
+                self.assertIn(rule, self.rule_ids(result))
+                self.assertGreaterEqual(result["final_risk_score"], floor)
+                self.assertTrue(result["actions_ur"])
+                self.assertIn("ShieldMail", result["share_text_ur"])
+
+    def test_legit_messages_stay_safe(self):
+        for text in [
+            "NayaPay: Rs 5,000 received from Ahmed. Your balance is Rs 12,300. "
+            "Kabhi apna OTP share na karain.",
+            "HBL Alert: PKR 2,000 debited. Available balance PKR 40,000. "
+            "Never share your PIN.",
+            "Ami kal ghar aa raha hoon, khana bana lena, theek hai?",
+            "Your parcel has been delivered. Thank you for shopping with us.",
+            "Assalamualaikum, meeting kal 10 baje hai, please time par aana.",
+        ]:
+            with self.subTest(text=text):
+                result = self.check(text)
+                self.assertLessEqual(result["final_risk_score"], 30)
+                self.assertEqual(result["verdict"], "Safe")
+
+    def test_link_only_inputs(self):
+        official = self.check("https://www.nayapay.com")
+        self.assertEqual(official["input_kind"], "link")
+        self.assertLessEqual(official["final_risk_score"], 10)
+        short = self.check("bit.ly/free-inaam")
+        self.assertEqual(short["input_kind"], "link")
+        self.assertGreaterEqual(short["final_risk_score"], 31)
+        lookalike = self.check("https://jazzcash-verify.xyz/login")
+        self.assertGreaterEqual(lookalike["final_risk_score"], 70)
+
+    def test_phone_number_heuristics_never_claim_safe(self):
+        mobile = self.check("03001234567")
+        self.assertEqual(mobile["input_kind"], "phone")
+        self.assertGreaterEqual(mobile["final_risk_score"], 31)
+        self.assertIn("RULE-PK-PHONE-42", self.rule_ids(mobile))
+        premium = self.check("0900123456")
+        self.assertGreaterEqual(premium["final_risk_score"], 60)
+        short_code = self.check("12345")
+        self.assertEqual(short_code["input_kind"], "phone")
+        self.assertGreaterEqual(short_code["final_risk_score"], 31)
+
+    def test_guest_endpoint_and_rate_limit(self):
+        ip = {"REMOTE_ADDR": f"203.0.113.{uuid.uuid4().int % 200 + 1}"}
+        with mocked_network():
+            res = self.client.post(
+                "/api/scam-check",
+                json={"text": "BISP inaam jeeta hai fee bhejain"},
+                environ_base=ip)
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertGreaterEqual(data["final_risk_score"], 70)
+        self.assertIn("scam", data["verdict_ur"])
+        self.assertFalse(data["history_persisted"])
+        # Empty input rejected.
+        self.assertEqual(self.client.post(
+            "/api/scam-check", json={"text": "  "},
+            environ_base=ip).status_code, 400)
+        # Guest limit: 20 per 10 minutes per IP.
+        limited_ip = {"REMOTE_ADDR": f"198.51.100.{uuid.uuid4().int % 200 + 1}"}
+        with mocked_network():
+            codes = [self.client.post(
+                "/api/scam-check", json={"text": "03001234567"},
+                environ_base=limited_ip).status_code for _ in range(21)]
+        self.assertEqual(codes[:20], [200] * 20)
+        self.assertEqual(codes[20], 429)
+
+    def test_signed_in_result_saves_to_log(self):
+        user = database.create_user(
+            email=f"scam-{uuid.uuid4().hex}@example.test", auth_provider="test")
+        try:
+            with self.client.session_transaction() as sess:
+                sess["user_id"] = user["id"]
+            with mocked_network():
+                res = self.client.post(
+                    "/api/scam-check",
+                    json={"text": "Ami mein mushkil mein hoon paisay bhej do"})
+            self.assertEqual(res.status_code, 200)
+            data = res.get_json()
+            self.assertTrue(data["history_persisted"])
+            history = database.get_scan_history(user_id=user["id"])
+            self.assertTrue(any(
+                h.get("input_type") == "scam_checker" for h in history))
+        finally:
+            with self.client.session_transaction() as sess:
+                sess.clear()
+            database.clear_scan_history(user_id=user["id"])
+            database.execute_sql(
+                "DELETE FROM users WHERE id = ?", (user["id"],))
+
+    def test_ui_sections_present_and_copies_identical(self):
+        root = Path(__file__).parent
+        html = (root / "index.html").read_text()
+        self.assertEqual(html, (root / "templates" / "index.html").read_text())
+        for marker in ['id="view-scam"', 'id="scam-input"',
+                       'id="run-scam-btn"', 'id="lang-toggle"',
+                       "Roman Urdu", 'id="view-pricing"', "Rs 499",
+                       "Rs 1,499", "JazzCash/EasyPaisa se",
+                       'id="weekly-summary-text"',
+                       "Ye message scam hai ya nahi",
+                       "WhatsApp Warning Copy"]:
+            self.assertIn(marker, html)
+
+    def test_browser_scam_checker_flow_and_urdu_toggle(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            for candidate in glob.glob(os.path.expanduser(
+                    "~/.local/lib/python*/site-packages")):
+                if candidate not in sys.path:
+                    sys.path.append(candidate)
+            try:
+                from playwright.sync_api import sync_playwright
+            except ImportError:
+                self.skipTest("playwright not available")
+        chrome = (os.environ.get("SHIELDMAIL_CHROME")
+                  or "/opt/hatch/bin/hatch-chromium-sandbox")
+        if not os.path.exists(chrome):
+            chrome = (shutil.which("chromium") or shutil.which("google-chrome")
+                      or shutil.which("chromium-browser"))
+        if not chrome:
+            self.skipTest("no chromium executable available")
+
+        canned = {
+            "input_kind": "message", "final_risk_score": 95,
+            "verdict": "High Risk / Phishing",
+            "verdict_en": "High Risk — likely a scam",
+            "verdict_ur": "Zyada khatra — ye scam lagta hai",
+            "indicators": [{
+                "rule_id": "RULE-PK-OTP-30", "type": "OTP / PIN Request",
+                "type_ur": "OTP / PIN maanga gaya",
+                "severity": "Critical", "weight": 40,
+                "description": "Asks for OTP.",
+                "description_ur": "OTP maanga gaya hai."}],
+            "actions_en": ["Do not share OTP."],
+            "actions_ur": ["OTP bilkul na batayen."],
+            "share_text_ur": "ShieldMail warning: 95% khatra. OTP na batayen.",
+            "links": [], "history_persisted": False,
+        }
+        root = Path(__file__).parent
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True, executable_path=chrome, args=["--no-sandbox"])
+            try:
+                context = browser.new_context(
+                    timezone_id="Asia/Karachi",
+                    permissions=["clipboard-read", "clipboard-write"])
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+
+                def route_handler(route):
+                    if "/api/scam-check" in route.request.url:
+                        route.fulfill(status=200,
+                                      content_type="application/json",
+                                      body=json.dumps(canned))
+                    else:
+                        route.fulfill(status=200,
+                                      content_type="application/json",
+                                      body="{}")
+                page.route("**/api/**", route_handler)
+                page.goto((root / "index.html").as_uri())
+                page.wait_for_timeout(600)
+                page.locator('[data-nav="scam"]').first.click()
+                page.wait_for_timeout(300)
+                self.assertFalse(page.locator("#view-scam").evaluate(
+                    "e => e.classList.contains('hidden')"))
+                page.fill("#scam-input",
+                          "JazzCash account band ho jayega OTP batain")
+                page.click("#run-scam-btn")
+                page.wait_for_timeout(500)
+                result_text = page.locator("#scam-result-active").inner_text()
+                self.assertIn("95%", result_text)
+                self.assertIn("High Risk", result_text)
+                # Roman Urdu toggle re-renders verdict + actions.
+                page.select_option("#lang-toggle", "ur")
+                page.wait_for_timeout(300)
+                urdu_text = page.locator("#scam-result-active").inner_text()
+                self.assertIn("Zyada khatra", urdu_text)
+                self.assertIn("Kya karna chahiye", urdu_text)
+                self.assertIn("OTP bilkul na batayen", urdu_text)
+                self.assertEqual(page.evaluate(
+                    "localStorage.getItem('shieldmail-lang')"), "ur")
+                # Share warning copies Roman Urdu text.
+                page.click("#scam-share-btn")
+                page.wait_for_timeout(300)
+                clip = page.evaluate("navigator.clipboard.readText()")
+                self.assertIn("ShieldMail warning", clip)
+                # Pricing section renders with honest payment note.
+                page.evaluate("switchView('pricing')")
+                page.wait_for_timeout(300)
+                pricing = page.locator("#view-pricing").inner_text()
+                self.assertIn("Rs 499", pricing)
+                self.assertIn("Rs 1,499", pricing)
+                self.assertIn("jald aa raha hai", pricing)
+                self.assertFalse(
+                    [e for e in errors if "Unexpected" in e], errors)
+            finally:
+                browser.close()
+
+
 if __name__ == "__main__":
     unittest.main()

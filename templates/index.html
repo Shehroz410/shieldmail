@@ -147,6 +147,10 @@
         <button data-nav="scanner" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
           <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg> Deep Scanner</span>
         </button>
+        <button data-nav="scam" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
+          <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Scam Checker</span>
+          <span class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">FREE</span>
+        </button>
         <button data-nav="inbox" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
           <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Live Inbox</span>
           <span id="nav-inbox-badge" class="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400">0</span>
@@ -156,6 +160,9 @@
         </button>
         <button data-nav="security" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
           <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> Data Security</span>
+        </button>
+        <button data-nav="pricing" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
+          <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> Pricing</span>
         </button>
       </nav>
 
@@ -187,6 +194,10 @@
         </div>
 
         <div class="flex items-center gap-2.5 sm:gap-3">
+          <select id="lang-toggle" title="Language / Zaban" class="px-2.5 py-2 rounded-xl bg-white dark:bg-darkCard border border-slate-200/80 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 focus:outline-none focus:border-blue-500">
+            <option value="en">English</option>
+            <option value="ur">Roman Urdu</option>
+          </select>
           <button id="quick-scan-btn" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm shadow-blue-600/25">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>
             <span class="hidden sm:inline">Scan Email</span>
@@ -218,6 +229,46 @@
 
         <!-- VIEW 1: DASHBOARD (Clean Bento Layout) -->
         <section id="view-dashboard" class="view-section fade-up space-y-6">
+
+
+          <!-- Common-man hero: WhatsApp/SMS scam checker -->
+          <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div class="max-w-2xl">
+                <h2 class="text-lg font-bold text-slate-900 dark:text-white">Ye message scam hai ya nahi?</h2>
+                <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  Aam aadmi email nahi kholta — scam WhatsApp aur SMS par aata hai: JazzCash/EasyPaisa block ki dhamki,
+                  BISP inaam, parcel fee, ya ghar walon ke naam par paisay. Koi bhi message, link ya number paste karain,
+                  ShieldMail foran Roman Urdu mein batayega ke khatra hai ya nahi — sign up ke baghair, muft.
+                </p>
+                <div class="flex flex-wrap gap-2 mt-3 text-[11px]">
+                  <span class="px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 font-medium">"Account band ho jayega, OTP batain"</span>
+                  <span class="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium">"BISP se Rs 25,000 inaam jeeta hai"</span>
+                  <span class="px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium">"Ami, mein mushkil mein hoon, paisay bhej do"</span>
+                </div>
+              </div>
+              <div class="flex flex-col gap-2 shrink-0">
+                <button onclick="switchView('scam')" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm">Muft Scam Check Karain</button>
+                <button onclick="switchView('pricing')" class="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Family Protection — Rs 499/month</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Weekly safety summary -->
+          <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-base font-bold text-slate-900 dark:text-white">Is Haftay Ki Safety Summary</h2>
+                <p id="weekly-summary-text" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Loading your last 7 days…</p>
+              </div>
+              <div class="flex items-center gap-5 text-center">
+                <div><p id="weekly-scans" class="text-xl font-bold font-mono text-slate-900 dark:text-white">0</p><p class="text-[10px] text-slate-400">Checks (7 din)</p></div>
+                <div><p id="weekly-threats" class="text-xl font-bold font-mono text-rose-600 dark:text-rose-400">0</p><p class="text-[10px] text-slate-400">Threats flagged</p></div>
+                <div><p id="weekly-score" class="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">—</p><p class="text-[10px] text-slate-400">Safety score</p></div>
+              </div>
+            </div>
+            <p id="weekly-tip" class="text-[11px] text-slate-500 dark:text-slate-400 mt-3"></p>
+          </div>
 
           <!-- 4-Card KPI Strip with Gradient Squircles -->
           <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -471,6 +522,7 @@
                   </div>
 
                   <div class="flex items-center gap-3 shrink-0">
+                    <button id="share-warning-btn" title="Copy WhatsApp warning for family" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition">WhatsApp Warning Copy</button>
                     <button id="copy-report-btn" title="Copy JSON Verdict" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-[11px] font-mono text-slate-600 dark:text-slate-300 transition">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> JSON
                     </button>
@@ -536,6 +588,91 @@
               </div>
             </div>
           </div>
+        </section>
+
+
+        <!-- VIEW: UNIVERSAL SCAM CHECKER (WhatsApp / SMS / link / number) -->
+        <section id="view-scam" class="view-section hidden fade-up space-y-5">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div class="lg:col-span-5 soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 flex flex-col gap-4">
+              <div>
+                <h2 class="text-base font-bold text-slate-900 dark:text-white">Scam Checker — WhatsApp / SMS / Link / Number</h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  Jo message aaya hai wo yahan paste kar dain. JazzCash, EasyPaisa, bank, BISP, parcel,
+                  nokri ya ghar walon ke naam wala message — hum batayenge ye scam hai ya nahi, aur kya karna chahiye.
+                  Sign up zaroori nahi.
+                </p>
+              </div>
+              <textarea id="scam-input" rows="6" placeholder="Message yahan paste karain… masalan: JazzCash account band ho jayega, OTP batain" class="w-full px-3.5 py-3 text-sm rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-emerald-500 resize-none"></textarea>
+              <div class="flex flex-wrap gap-2 text-[11px]">
+                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-rose-500/10 font-medium transition" data-example="JazzCash: Apka account band ho jayega, foran verify karain aur OTP batain bit.ly/jazz-verify">JazzCash OTP wala</button>
+                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-amber-500/10 font-medium transition" data-example="Mubarak ho! Aap ne BISP ki taraf se Rs 25000 inaam jeeta hai, processing fee bhejain">BISP inaam wala</button>
+                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-blue-500/10 font-medium transition" data-example="Ami mein mushkil mein hoon, ye mera naya number hai, foran 20000 paisay bhej do">Ghar walon wala</button>
+                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500/10 font-medium transition" data-example="NayaPay: Rs 5,000 received from Ahmed. Your balance is Rs 12,300. Kabhi apna OTP share na karain.">Asal bank alert</button>
+              </div>
+              <button id="run-scam-btn" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-semibold text-sm transition shadow-sm">
+                <span id="scam-btn-text">Check Karain — Scam Hai Ya Nahi?</span>
+              </button>
+              <p class="text-[11px] text-slate-400 leading-relaxed">
+                Muft check: har 10 minute mein 20 checks. Sign in karne se aap ke checks Log mein mehfooz rehte hain
+                aur Gmail ki hifazat bhi milti hai.
+              </p>
+            </div>
+            <div class="lg:col-span-7 soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6 min-h-[380px]">
+              <div id="scam-result-idle" class="my-auto py-12 text-center space-y-3">
+                <h3 class="text-sm font-bold text-slate-900 dark:text-white">Message paste karain, jawab yahan aayega</h3>
+                <p class="text-xs text-slate-500 max-w-sm mx-auto">Verdict, wajah aur "kya karna chahiye" — English ya Roman Urdu mein, upar se zaban chun lain.</p>
+              </div>
+              <div id="scam-result-active" class="hidden space-y-4 fade-up"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: PRICING -->
+        <section id="view-pricing" class="view-section hidden fade-up space-y-5">
+          <div class="text-center max-w-2xl mx-auto">
+            <h2 class="text-xl font-bold text-slate-900 dark:text-white">Apne aur ghar walon ko scam se bachayen</h2>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">Ek scam mein hazaron rupay ja sakte hain. ShieldMail us se kam mein poori family ki hifazat karta hai.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-6 space-y-4">
+              <h3 class="text-sm font-bold">Free</h3>
+              <p class="text-3xl font-bold font-mono">Rs 0</p>
+              <ul class="text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                <li>WhatsApp/SMS Scam Checker (20 checks / 10 minute)</li>
+                <li>Link aur phone number check</li>
+                <li>Roman Urdu verdict aur warning copy</li>
+                <li>Email deep scan (manual)</li>
+              </ul>
+              <button onclick="switchView('scam')" class="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-xs font-semibold transition">Muft Check Shuru Karain</button>
+            </div>
+            <div class="soft-card bg-white dark:bg-darkCard border-2 border-blue-500 rounded-2xl p-6 space-y-4">
+              <div class="flex items-center justify-between"><h3 class="text-sm font-bold">Pro</h3><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400">Mashhoor</span></div>
+              <p class="text-3xl font-bold font-mono">Rs 499<span class="text-xs font-medium text-slate-400"> / user / month</span></p>
+              <ul class="text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                <li>Gmail inbox ki live hifazat — har email ka risk score</li>
+                <li>Scam Checker zyada limit ke sath, checks Log mein mehfooz</li>
+                <li>Trusted sender allowlist (apna bank/wallet)</li>
+                <li>Weekly safety summary aur threat alerts dashboard mein</li>
+              </ul>
+              <button onclick="openMailboxModal()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">Gmail Connect Karain</button>
+            </div>
+            <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-6 space-y-4">
+              <h3 class="text-sm font-bold">Business / Family</h3>
+              <p class="text-3xl font-bold font-mono">Rs 1,499<span class="text-xs font-medium text-slate-400"> / month</span></p>
+              <ul class="text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                <li>Multiple mailboxes ek hi account mein</li>
+                <li>Poori family ke liye Scam Checker warning sharing</li>
+                <li>Allowlist/blacklist aur rules control</li>
+                <li>Family members ke alag accounts — jald aa raha hai</li>
+              </ul>
+              <button onclick="openMailboxModal()" class="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Shuru Karain</button>
+            </div>
+          </div>
+          <p class="text-center text-[11px] text-slate-400">
+            Payment JazzCash/EasyPaisa se — jald aa raha hai. Abhi Pro/Business lene ke liye sign up kar ke Gmail connect karain;
+            online payment abhi live nahi hai, koi paisay yahan nahi kat-te.
+          </p>
         </section>
 
         <!-- VIEW 3: LIVE INBOX -->
@@ -701,12 +838,15 @@
   </div>
 
   <!-- Mobile Bottom Navigation -->
-  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-darkCard/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 grid grid-cols-5 gap-1" aria-label="Mobile Navigation">
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-darkCard/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 grid grid-cols-6 gap-1" aria-label="Mobile Navigation">
     <button data-nav="dashboard" class="mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15 transition">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mb-0.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg> Home
     </button>
     <button data-nav="scanner" class="mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-medium text-slate-500 transition">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mb-0.5" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg> Scan
+    </button>
+    <button data-nav="scam" class="mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-medium text-slate-500 transition">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mb-0.5" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Scam?
     </button>
     <button data-nav="inbox" class="mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-medium text-slate-500 transition">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 mb-0.5" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Inbox
@@ -874,7 +1014,9 @@
       scanner: 'Deep Email Scanner',
       inbox: 'Live Inbox',
       history: 'Reports & Audit Log',
-      security: 'Data Security & Rules'
+      security: 'Data Security & Rules',
+      scam: 'Scam Checker',
+      pricing: 'Pricing'
     };
 
     // Clean application state backed 100% by live APIs
@@ -1161,6 +1303,7 @@
       }
       updateRateDonut(counts.safe, counts.suspicious, counts.phishing);
       renderDashboardWidgets();
+      renderWeeklySummary();
     }
 
     function rememberManualScan(result) {
@@ -1232,6 +1375,191 @@
       return new Date(ts).toLocaleString([], {
         month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit'
       });
+    }
+
+
+    // -------------------------------------------------------------
+    // LANGUAGE (English / Roman Urdu), SHARE WARNING, SCAM CHECKER
+    // -------------------------------------------------------------
+    state.lang = 'en';
+    try { state.lang = localStorage.getItem('shieldmail-lang') === 'ur' ? 'ur' : 'en'; } catch (e) {}
+    state.lastScamResult = null;
+
+    const VERDICT_UR = {
+      'Safe': 'Mehfooz lagta hai',
+      'Suspicious / Warning': 'Mashkook hai — ehtiyaat karain',
+      'High Risk / Phishing': 'Zyada khatra — ye scam lagta hai'
+    };
+    const INDICATOR_UR = {
+      'RULE-SSRF-01': 'Ye link kisi andarooni/private system ki taraf ishara karta hai — bilkul na kholain.',
+      'RULE-HDR-REPLYTO-14': 'Jawab kisi aur pate par jayega, bhejne wala asal nahi lagta.',
+      'RULE-QUISHING-QR-06': 'QR code scan kar ke paisay/verify karne ko kaha gaya hai — QR asal manzil chhupa deta hai, scan na karain.',
+      'RULE-BEC-WIRE-18': 'Paisay transfer karne ka dabao hai — pehle maloom number par call kar ke tasdeeq karain.',
+      'RULE-URL-SHORTENER-16': 'Chhota link hai aur asal manzil maloom nahi — na kholain.',
+      'RULE-LINK-UNVERIFIED-17': 'Link ki manzil ki tasdeeq nahi ho saki — ehtiyaat karain.',
+      'RULE-LINK-MISMATCH-02': 'Dikhne wala link aur asal manzil alag hain — ye dhoka hai.',
+      'RULE-HDR-SPOOF-10': 'Bhejne wala kisi mashhoor brand ki nakal lagta hai.',
+      'RULE-CRED-REQUEST-20': 'Password/OTP/PIN maanga gaya hai — asal idaray kabhi nahi maangte.',
+      'RULE-CRYPTO-SCAM-21': 'Crypto double karne ka lalach hai — bheji raqam wapas nahi aati.',
+      'RULE-AI-INJECTION-09': 'Message mein AI ko dhoka dene ki koshish hai.'
+    };
+    function verdictLabel(res) {
+      if (state.lang === 'ur') return res.verdict_ur || VERDICT_UR[res.verdict] || res.verdict;
+      return res.verdict_en || res.verdict;
+    }
+    function indicatorText(ind) {
+      if (state.lang === 'ur') {
+        return {
+          type: ind.type_ur || ind.type,
+          description: ind.description_ur || INDICATOR_UR[ind.rule_id] || ind.description
+        };
+      }
+      return { type: ind.type, description: ind.description };
+    }
+    function actionSteps(res) {
+      if (state.lang === 'ur' && res.actions_ur) return res.actions_ur;
+      if (res.actions_en) return res.actions_en;
+      const risk = Math.round(res.final_risk_score || 0);
+      if (state.lang === 'ur') {
+        if (risk >= 70) return ['Link bilkul na kholain, OTP/PIN na batayen, paisay na bhejain.',
+          'Bhejne walay ko block/report karain.',
+          'Agar paisay bhej diye hain to foran bank helpline par call karain.'];
+        if (risk >= 31) return ['Abhi link na kholain aur jawab na dain.',
+          'Official app ya card par diye gaye number se tasdeeq karain.'];
+        return ['Koi mazboot scam nishani nahi mili, phir bhi OTP/PIN kabhi na batayen.'];
+      }
+      if (risk >= 70) return ['Do not click, do not share OTP/PIN, do not send money.',
+        'Block and report the sender.',
+        'If you already sent money, call your bank helpline immediately.'];
+      if (risk >= 31) return ['Do not click yet.', 'Verify through the official app or the number on your card.'];
+      return ['No strong scam signs found; still never share OTP/PIN.'];
+    }
+    function buildShareWarning(res) {
+      if (res.share_text_ur) return res.share_text_ur;
+      const risk = Math.round(res.final_risk_score || 0);
+      const top = (res.indicators || [])[0];
+      const reason = top ? (top.type_ur || INDICATOR_UR[top.rule_id] || top.type) : '';
+      return '⚠️ ShieldMail warning: Ye message/email ' + risk + '% khatarnak lagta hai (' +
+        (VERDICT_UR[res.verdict] || res.verdict) + ').' +
+        (reason ? ' Wajah: ' + reason + '.' : '') +
+        ' Link na kholain, OTP/PIN na batayen, paisay na bhejain. Pehle official app/number se tasdeeq karain. — ShieldMail AI';
+    }
+    function copyShareWarning(res) {
+      if (!res) return;
+      const text = buildShareWarning(res);
+      const done = () => showToast(state.lang === 'ur'
+        ? 'Warning copy ho gayi — family WhatsApp par paste kar dain.'
+        : 'Warning copied — paste it to your family WhatsApp.');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => showToast(text));
+      } else {
+        showToast(text);
+      }
+    }
+    function applyLanguage() {
+      const sel = document.getElementById('lang-toggle');
+      if (sel) sel.value = state.lang;
+      try { localStorage.setItem('shieldmail-lang', state.lang); } catch (e) {}
+      if (state.lastResult) renderResult(state.lastResult);
+      if (state.lastScamResult) renderScamResult(state.lastScamResult);
+    }
+
+    async function handleScamCheck() {
+      const input = document.getElementById('scam-input');
+      const text = (input.value || '').trim();
+      if (!text) { showToast('Pehle message, link ya number paste karain.'); return; }
+      const btn = document.getElementById('run-scam-btn');
+      btn.disabled = true;
+      document.getElementById('scam-btn-text').textContent = 'Check ho raha hai…';
+      try {
+        const res = await fetch('/api/scam-check', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((state.lang === 'ur' && data.error_ur) || data.error || ('Check failed: ' + res.status));
+        state.lastScamResult = data;
+        renderScamResult(data);
+        if (state.user) {
+          rememberManualScan(data);
+          await refreshHistoryAndStats();
+        }
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        document.getElementById('scam-btn-text').textContent = 'Check Karain — Scam Hai Ya Nahi?';
+      }
+    }
+
+    function renderScamResult(res) {
+      const idle = document.getElementById('scam-result-idle');
+      const box = document.getElementById('scam-result-active');
+      if (!box) return;
+      if (idle) idle.classList.add('hidden');
+      box.classList.remove('hidden');
+      const risk = Math.round(res.final_risk_score || 0);
+      const colorCls = risk >= 70 ? 'text-rose-600 dark:text-rose-400'
+        : (risk >= 31 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400');
+      const bgCls = risk >= 70 ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/20'
+        : (risk >= 31 ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20'
+                      : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20');
+      const inds = res.indicators || [];
+      const actions = actionSteps(res);
+      box.innerHTML =
+        '<div class="p-4 rounded-2xl border ' + bgCls + '">' +
+          '<div class="flex items-center justify-between gap-3">' +
+            '<h3 class="text-base font-bold ' + colorCls + '">' + escapeHtml(verdictLabel(res)) + '</h3>' +
+            '<span class="text-2xl font-bold font-mono ' + colorCls + '">' + risk + '%</span>' +
+          '</div>' +
+          '<p class="text-[11px] text-slate-500 mt-1">' +
+            (state.lang === 'ur' ? 'Khatra score — zyada matlab zyada khatra' : 'Risk score — higher means more danger') +
+          '</p>' +
+        '</div>' +
+        (inds.length
+          ? '<div class="space-y-2">' + inds.map(ind => {
+              const t = indicatorText(ind);
+              return '<div class="p-3 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800">' +
+                '<p class="text-xs font-semibold text-slate-800 dark:text-slate-200">' + escapeHtml(t.type || '') + '</p>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + escapeHtml(t.description || '') + '</p></div>';
+            }).join('') + '</div>'
+          : '<p class="text-xs text-emerald-600 dark:text-emerald-400">' +
+            (state.lang === 'ur' ? 'Koi scam nishani nahi mili.' : 'No scam signs found.') + '</p>') +
+        '<div class="p-4 rounded-2xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800">' +
+          '<p class="text-xs font-bold mb-2">' + (state.lang === 'ur' ? 'Kya karna chahiye' : 'What you should do') + '</p>' +
+          '<ul class="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">' +
+            actions.map(a => '<li class="flex gap-2"><span class="text-emerald-500 font-bold">•</span><span>' + escapeHtml(a) + '</span></li>').join('') +
+          '</ul>' +
+        '</div>' +
+        '<button id="scam-share-btn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">' +
+          (state.lang === 'ur' ? 'WhatsApp Warning Copy Karain (Family ke liye)' : 'Copy WhatsApp Warning for Family') +
+        '</button>';
+      const shareBtn = document.getElementById('scam-share-btn');
+      if (shareBtn) shareBtn.onclick = () => copyShareWarning(res);
+    }
+
+    function renderWeeklySummary() {
+      const el = document.getElementById('weekly-summary-text');
+      if (!el) return;
+      const rows = (state.history || []).filter(r => {
+        const ts = parseTimestampMs(r.scan_date);
+        return Number.isFinite(ts) && (Date.now() - ts) <= 7 * 24 * 3600 * 1000;
+      });
+      const threats = rows.filter(r => Math.round(r.final_risk_score || r.risk || 0) >= 70).length;
+      const avg = rows.length
+        ? rows.reduce((sum, r) => sum + (Number(r.final_risk_score || r.risk) || 0), 0) / rows.length : 0;
+      const score = rows.length ? Math.max(0, Math.round(100 - avg)) : null;
+      const set = (id, v) => { const n = document.getElementById(id); if (n) n.textContent = v; };
+      set('weekly-scans', rows.length);
+      set('weekly-threats', threats);
+      set('weekly-score', score === null ? '—' : score + '/100');
+      el.textContent = rows.length
+        ? ('Pichlay 7 din mein ' + rows.length + ' checks hue, ' + threats + ' khatarnak message/email pakray gaye.')
+        : 'Abhi is haftay koi check nahi hua — koi mashkook message aaye to Scam Checker mein paste karain.';
+      const tip = document.getElementById('weekly-tip');
+      if (tip) tip.textContent = threats > 0
+        ? 'Tip: Jo number/message khatarnak nikla, usay block karain aur family ko warning bhejain. OTP kabhi kisi ko na batayen.'
+        : 'Tip: Bank/wallet kabhi OTP nahi maangta. Jo maangay, wo scam hai — foran block karain.';
     }
 
     // -------------------------------------------------------------
@@ -1764,7 +2092,7 @@
 
       document.getElementById('res-score-num').textContent = `${risk}%`;
       badge.className = `inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold ${badgeClass}`;
-      badge.textContent = res.verdict || (risk >= 70 ? 'HIGH RISK PHISHING' : 'SAFE VERIFIED');
+      badge.textContent = verdictLabel(res) || (risk >= 70 ? 'HIGH RISK PHISHING' : 'SAFE VERIFIED');
 
       document.getElementById('res-title').textContent = res.subject || document.getElementById('inp-subject').value || 'Diagnostic Verdict';
       document.getElementById('res-subtitle').textContent = `Sender: ${res.sender || document.getElementById('inp-sender').value || 'Unknown'}`;
@@ -1842,14 +2170,14 @@
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">${escapeHtml(ind.rule_id || 'RULE-SIG')}</span>
-                  <span class="font-mono text-[10px] uppercase font-semibold text-rose-500">[${escapeHtml(ind.type || 'THREAT')}]</span>
+                  <span class="font-mono text-[10px] uppercase font-semibold text-rose-500">[${escapeHtml(indicatorText(ind).type || 'THREAT')}]</span>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase ${sevCls}">${escapeHtml(sev)}</span>
                   <span class="text-[10px] font-mono font-bold text-rose-500">+${ind.weight || 25}</span>
                 </div>
               </div>
-              <p class="text-xs text-slate-800 dark:text-slate-200">${escapeHtml(ind.description || ind.detail || ind)}</p>
+              <p class="text-xs text-slate-800 dark:text-slate-200">${escapeHtml(indicatorText(ind).description || ind.detail || ind)}</p>
             </div>`;
           }).join('') + `</div>`;
         }
@@ -2606,6 +2934,21 @@
       });
 
       document.getElementById('quick-scan-btn').addEventListener('click', () => switchView('scanner'));
+      const langSel = document.getElementById('lang-toggle');
+      if (langSel) {
+        langSel.value = state.lang;
+        langSel.addEventListener('change', () => { state.lang = langSel.value === 'ur' ? 'ur' : 'en'; applyLanguage(); });
+      }
+      const scamBtn = document.getElementById('run-scam-btn');
+      if (scamBtn) scamBtn.addEventListener('click', handleScamCheck);
+      document.querySelectorAll('.scam-example').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById('scam-input').value = btn.dataset.example || '';
+          handleScamCheck();
+        });
+      });
+      const shareBtn = document.getElementById('share-warning-btn');
+      if (shareBtn) shareBtn.addEventListener('click', () => copyShareWarning(state.lastResult));
       document.getElementById('notif-btn').addEventListener('click', () => switchView('inbox'));
 
       document.getElementById('range-select').addEventListener('change', (e) => {
@@ -2787,6 +3130,7 @@
 
       // Mailbox Modal
       const openMailboxModal = () => document.getElementById('mailbox-modal').classList.remove('hidden');
+      window.openMailboxModal = openMailboxModal;
       const closeMailboxModal = () => document.getElementById('mailbox-modal').classList.add('hidden');
       document.getElementById('sidebar-connect-btn').addEventListener('click', openMailboxModal);
       document.getElementById('connect-mailbox-btn').addEventListener('click', openMailboxModal);
@@ -2996,6 +3340,10 @@
     <button onclick="switchView('scanner')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>
       <span>Scanner</span>
+    </button>
+    <button onclick="switchView('scam')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>Scam?</span>
     </button>
     <button onclick="switchView('inbox')" class="flex flex-col items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 transition">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
