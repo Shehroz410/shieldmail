@@ -16,7 +16,8 @@ from database import (
     add_user_mailbox, get_user_mailboxes, get_mailbox_with_decrypted_creds,
     delete_user_mailbox, update_mailbox_credentials, update_mailbox_sync_status,
     upsert_mailbox_messages, get_mailbox_messages, get_unscanned_mailbox_message_ids,
-    update_mailbox_message_risk,
+    update_mailbox_message_risk, flag_mailbox_messages,
+    get_user_allowlist, add_allowlist_entry, delete_allowlist_entry,
     clear_user_mailbox_messages
 )
 from scanner.parser import parse_direct_input, parse_eml_bytes
@@ -670,7 +671,12 @@ def microsoft_mailbox_oauth_callback():
             token_payload = json.dumps({"access_token": access_token, "refresh_token": refresh_token})
             add_user_mailbox(user_id=user_id, provider="microsoft_oauth", email_address=email_addr, plaintext_creds=token_payload)
 
-        fetch_microsoft_graph_messages(access_token, limit=15, user_id=session.get("user_id"))
+        fetch_res = fetch_microsoft_graph_messages(access_token, limit=15, user_id=user_id)
+        if user_id and fetch_res.get("success"):
+            mailboxes = get_user_mailboxes(user_id)
+            mb_id = mailboxes[0]["id"] if mailboxes else None
+            upsert_mailbox_messages(user_id, mb_id, fetch_res.get("emails", []))
+            _auto_scan_unscanned_messages(user_id, fetch_res.get("emails", []))
         return redirect("/?mailbox_connected=microsoft#inbox")
     except Exception as e:
         return redirect(f"/?mailbox_error={urllib.parse.quote(str(e))}#inbox")
@@ -946,6 +952,7 @@ def _auto_scan_unscanned_messages(user_id: int, fetched_emails: list, limit: int
                 msg_id,
                 result.get("final_risk_score", 0),
                 result.get("verdict", "Safe"),
+                action=result.get("action"),
             )
             scanned_count += 1
         except Exception:
@@ -1063,6 +1070,35 @@ def _sync_user_mailbox(user_id: int, mailbox_id: int = None, limit: int = 15) ->
             update_mailbox_sync_status(mb["id"], user_id, "failed", error=err_msg)
             return {"success": False, "status": "failed", "error": err_msg}
         fetched_emails = imap_res.get("emails", [])
+        saved_count, new_count = upsert_mailbox_messages(user_id, mb["id"], fetched_emails)
+        auto_scan = _auto_scan_unscanned_messages(user_id, fetched_emails)
+        sync_status = "empty" if not fetched_emails else ("completed" if new_count > 0 else "no_new_messages")
+        update_mailbox_sync_status(mb["id"], user_id, sync_status, count=len(fetched_emails))
+        return {
+            "success": True,
+            "status": sync_status,
+            "fetched_count": len(fetched_emails),
+            "saved_count": saved_count,
+            "new_count": new_count,
+            **auto_scan,
+        }
+
+    elif provider == "microsoft_oauth":
+        access_token = creds.get("access_token", "")
+        if not access_token:
+            msg = "Outlook authorization expired. Please reconnect your Outlook mailbox."
+            update_mailbox_sync_status(mb["id"], user_id, "reconnect_required", error=msg)
+            return {"success": False, "status": "reconnect_required", "error": msg}
+        fetch_res = fetch_microsoft_graph_messages(access_token, limit=limit, user_id=user_id)
+        if not fetch_res.get("success"):
+            sc = fetch_res.get("status_code")
+            status_str = "reconnect_required" if sc == 401 else "failed"
+            err_msg = fetch_res.get("error") or "Outlook sync failed."
+            if status_str == "reconnect_required":
+                err_msg = "Outlook authorization expired. Please reconnect your Outlook mailbox."
+            update_mailbox_sync_status(mb["id"], user_id, status_str, error=err_msg)
+            return {"success": False, "status": status_str, "error": err_msg}
+        fetched_emails = fetch_res.get("emails", [])
         saved_count, new_count = upsert_mailbox_messages(user_id, mb["id"], fetched_emails)
         auto_scan = _auto_scan_unscanned_messages(user_id, fetched_emails)
         sync_status = "empty" if not fetched_emails else ("completed" if new_count > 0 else "no_new_messages")
@@ -1211,21 +1247,29 @@ def scan_inbox_item(msg_id):
 
     parsed.input_type = "mailbox_sync"
     result = run_full_scan(parsed, user_id=user_id, save_to_db=True)
-    update_mailbox_message_risk(user_id, msg_id, result.get("final_risk_score", 0), result.get("verdict", "Safe"))
+    update_mailbox_message_risk(user_id, msg_id, result.get("final_risk_score", 0), result.get("verdict", "Safe"), action=result.get("action"))
     return jsonify(result)
 
 @app.route("/api/inbox/quarantine-campaign", methods=["POST"])
 def quarantine_campaign():
-    """1-Click Quarantine All correlated emails in a detected campaign."""
+    """Flag correlated campaign emails. Mailbox access is read-only
+    (gmail.readonly / Mail.Read), so emails are flagged in ShieldMail,
+    never moved or deleted in the real mailbox."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"success": False, "error": "Sign in to flag campaign emails."}), 401
     data = request.get_json() or {}
     email_ids = data.get("email_ids", [])
     campaign_theme = data.get("theme", "Correlated Phishing Attack")
-
-    # In production, moves emails to Spam/Quarantine folder via IMAP or Graph API
+    action = "Flagged high risk (not moved — read-only mailbox)"
+    flagged = flag_mailbox_messages(user_id, email_ids, action)
     return jsonify({
         "success": True,
-        "message": f"Successfully quarantined {len(email_ids)} emails associated with '{campaign_theme}'.",
-        "quarantined_ids": email_ids
+        "message": f"Flagged {flagged} emails associated with '{campaign_theme}'. Mailbox access is read-only, so emails were not moved.",
+        "flagged_ids": email_ids,
+        "flagged_count": flagged,
+        "quarantined_ids": [],
+        "action": action,
     })
 
 # ----------------- History & Audit Log (Tenant Isolated) -----------------
@@ -1288,6 +1332,31 @@ def domains_route():
         # Returns user personal blacklist (starts clean)
         user_list = get_user_personal_blacklist(user_id=user_id)
         return jsonify({"domains": user_list})
+
+@app.route("/api/allowlist", methods=["GET", "POST"])
+def allowlist_route():
+    user_id = session.get("user_id")
+    if request.method == "POST":
+        if not user_id:
+            return jsonify({"error": "Sign in to manage your trusted sender allowlist."}), 401
+        data = request.get_json() or {}
+        entry = (data.get("entry") or data.get("domain") or "").strip()
+        reason = (data.get("reason") or "Trusted sender").strip()
+        if not entry:
+            return jsonify({"error": "Sender email or domain is required."}), 400
+        entry_id = add_allowlist_entry(user_id, entry, reason)
+        if not entry_id:
+            return jsonify({"error": "Enter a valid sender email or domain (e.g. nayapay.com)."}), 400
+        return jsonify({"message": f"'{entry}' added to your trusted sender allowlist.", "id": entry_id})
+    return jsonify({"domains": get_user_allowlist(user_id=user_id), "allowlist": get_user_allowlist(user_id=user_id)})
+
+@app.route("/api/allowlist/<int:entry_id>", methods=["DELETE"])
+def remove_allowlist_route(entry_id):
+    user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"error": "Sign in to manage your trusted sender allowlist."}), 401
+    delete_allowlist_entry(entry_id, user_id=user_id)
+    return jsonify({"message": "Trusted sender removed successfully."})
 
 @app.route("/api/domains/<int:domain_id>", methods=["DELETE"])
 def remove_domain_route(domain_id):
@@ -1486,12 +1555,15 @@ def settings_handler():
         data = request.get_json() or {}
         session["pref_unshorten"] = data.get("enable_unshortener", True)
         session["pref_homoglyph"] = data.get("enable_homoglyph_check", True)
+        session["pref_auto_flag"] = data.get("auto_quarantine", True)
         return jsonify({
             "success": True,
             "message": "Security preferences saved.",
             "preferences": {
                 "enable_unshortener": session.get("pref_unshorten", True),
-                "enable_homoglyph_check": session.get("pref_homoglyph", True)
+                "enable_homoglyph_check": session.get("pref_homoglyph", True),
+                "auto_quarantine": session.get("pref_auto_flag", True),
+                "mailbox_access": "read-only (flagging only, mail is never moved)"
             }
         })
     else:

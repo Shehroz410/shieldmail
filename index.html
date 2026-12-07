@@ -602,7 +602,8 @@
                     <th class="py-3 px-4">Sender</th>
                     <th class="py-3 px-4">Subject</th>
                     <th class="py-3 px-4">Risk</th>
-                    <th class="py-3 px-5">Verdict</th>
+                    <th class="py-3 px-4">Verdict</th>
+                    <th class="py-3 px-5">Action</th>
                   </tr>
                 </thead>
                 <tbody id="history-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
@@ -634,8 +635,8 @@
               <div class="space-y-3">
                 <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800">
                   <div>
-                    <p class="text-xs font-semibold">Auto-Quarantine High Risk</p>
-                    <p class="text-[11px] text-slate-500">Isolate emails &ge; 70% risk automatically</p>
+                    <p class="text-xs font-semibold">Auto-Flag High Risk</p>
+                    <p class="text-[11px] text-slate-500">Flag emails &ge; 70% risk (read-only mailbox &mdash; mail is not moved)</p>
                   </div>
                   <button data-sec-toggle="autoQuarantine" class="sec-toggle w-10 h-5 rounded-full transition relative bg-blue-600">
                     <span class="block w-3.5 h-3.5 rounded-full bg-white shadow transform translate-x-5 transition"></span>
@@ -669,7 +670,7 @@
             <div class="lg:col-span-7 soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6 space-y-4">
               <div>
                 <h2 class="text-base font-bold">Personal Threat Blacklist</h2>
-                <p class="text-xs text-slate-500 mt-0.5">Enforce immediate 100% quarantine on designated domains</p>
+                <p class="text-xs text-slate-500 mt-0.5">Flag mail from designated domains as high risk</p>
               </div>
 
               <form id="blacklist-form" class="flex flex-col sm:flex-row gap-2">
@@ -679,6 +680,19 @@
               </form>
 
               <div id="blacklist-items" class="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-100 dark:border-slate-800 rounded-xl max-h-72 overflow-y-auto p-1 space-y-1.5"></div>
+
+              <div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                <div>
+                  <h3 class="text-sm font-bold">Trusted Sender Allowlist</h3>
+                  <p class="text-xs text-slate-500 mt-0.5">Allowlisted senders score low and are never flagged (malicious links/attachments still block)</p>
+                </div>
+                <form id="allowlist-form" class="flex flex-col sm:flex-row gap-2">
+                  <input id="al-entry" type="text" placeholder="e.g. nayapay.com or service@nayapay.com" class="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" required />
+                  <input id="al-reason" type="text" placeholder="Reason (e.g. My bank alerts)" class="flex-1 px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 placeholder:text-slate-400" />
+                  <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition whitespace-nowrap">Add Sender</button>
+                </form>
+                <div id="allowlist-items" class="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-100 dark:border-slate-800 rounded-xl max-h-72 overflow-y-auto p-1 space-y-1.5"></div>
+              </div>
             </div>
           </div>
         </section>
@@ -990,11 +1004,12 @@
       inbox: [],              // Live from /api/inbox
       history: [],            // Live from /api/history
       blacklist: [],          // Live from /api/domains
+      allowlist: [],          // Live from /api/allowlist
       stats: { total_scans: 0, phishing_count: 0, suspicious_count: 0, safe_count: 0 },
       security: { autoQuarantine: true, unshortener: true },
       rules: [
         { id: 'r_reply_mismatch', name: 'Reply-To Domain Mismatch', code: 'header.reply_to != header.from', severity: 'HIGH', enabled: true },
-        { id: 'r_qr_quishing', name: 'QR Code Phishing (Quishing/OCR)', code: 'attachment.qr_present && body.urgency', severity: 'CRITICAL', enabled: true },
+        { id: 'r_qr_quishing', name: 'QR Code Phishing (Quishing)', code: 'body.qr_payment_language || attachment.qr_image', severity: 'CRITICAL', enabled: true },
         { id: 'r_prompt_guard', name: 'AI Prompt Injection Trap', code: 'xml_sandbox.detect_override()', severity: 'CRITICAL', enabled: true },
         { id: 'r_url_unshorten', name: 'Shortened URL Redirect Trace', code: 'url.expand_hops() -> safe_browsing', severity: 'HIGH', enabled: true },
         { id: 'r_bec_intent', name: 'First-Time Financial Wire BEC', code: 'behavior.first_sender && nlp.wire_req', severity: 'MEDIUM', enabled: true }
@@ -1396,7 +1411,7 @@
             ? 'text-rose-600 dark:text-rose-400'
             : (risk >= 31 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400');
           return `
-            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+            <tr onclick="inspectHistoryItem(${h.id})" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
               <td class="py-3 pr-3 font-medium text-slate-900 dark:text-white max-w-[170px] truncate font-mono">${escapeHtml(m.sender)}</td>
               <td class="py-3 pr-3 text-slate-600 dark:text-slate-300 max-w-[200px] truncate">${escapeHtml(m.subject)}</td>
               <td class="py-3 pr-3 font-mono font-bold whitespace-nowrap ${riskColor}">${risk}%</td>
@@ -1669,12 +1684,16 @@
               const isMismatch = l.is_hidden_mismatch;
               const isShort = l.was_shortened || l.final_url;
               const isThreat = (l.risk_score && l.risk_score >= 40) || l.is_suspicious;
+              const isNonWeb = l.status === 'non_web';
+              const isUnknownDest = l.status === 'unresolved_shortener' || l.status === 'unverified';
+              const badgeText = isNonWeb ? 'NON-WEB LINK' : (isUnknownDest ? 'UNKNOWN DESTINATION' : (isThreat ? 'FLAGGED THREAT' : 'CHECKED CLEAN'));
+              const linkBadgeCls = isNonWeb ? 'bg-slate-500/15 text-slate-500 dark:text-slate-400' : ((isThreat || isUnknownDest) ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400');
               const reasons = l.reasons || [];
               return `
               <div class="p-3 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-100 dark:border-slate-800 space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-xs font-semibold font-mono break-all text-blue-600 dark:text-blue-400">${escapeHtml(url)}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase ${isThreat ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'}">${isThreat ? 'FLAGGED THREAT' : 'CHECKED CLEAN'}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase ${linkBadgeCls}">${badgeText}</span>
                 </div>
                 ${isMismatch ? `
                 <div class="p-2 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-700 dark:text-rose-400 text-[11px] flex items-center gap-1.5">
@@ -1839,7 +1858,7 @@
         const msg = q
           ? 'No matching scans found for your search.'
           : 'No scan audit records found in database.';
-        tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-500 text-xs">${escapeHtml(msg)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-500 text-xs">${escapeHtml(msg)}</td></tr>`;
         return;
       }
 
@@ -1856,7 +1875,8 @@
             <td class="py-3.5 px-4 font-mono font-medium text-slate-900 dark:text-slate-200 max-w-[190px] truncate">${escapeHtml(h.sender || 'Unknown')}</td>
             <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300 max-w-[240px] truncate">${escapeHtml(h.subject || 'No Subject')}</td>
             <td class="py-3.5 px-4 font-mono font-bold whitespace-nowrap ${cls}">${risk}%</td>
-            <td class="py-3.5 px-5 font-mono whitespace-nowrap"><span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${cls} bg-slate-100 dark:bg-slate-800">${escapeHtml(h.verdict || 'Scanned')}</span></td>
+            <td class="py-3.5 px-4 font-mono whitespace-nowrap"><span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${cls} bg-slate-100 dark:bg-slate-800">${escapeHtml(h.verdict || 'Scanned')}</span></td>
+            <td class="py-3.5 px-5 text-slate-500 whitespace-nowrap">${escapeHtml(h.action || '—')}</td>
           </tr>`;
       }).join('');
     }
@@ -1912,7 +1932,7 @@
 
       if (syncBtn) syncBtn.disabled = !isConnected;
       if (discBtn) discBtn.classList.toggle('hidden', !isConnected);
-      if (connectBtn) connectBtn.classList.toggle('hidden', isConnected);
+      if (connectBtn) connectBtn.classList.remove('hidden'); // stay reachable to add Outlook/IMAP
       if (sidebarConnectBtn) sidebarConnectBtn.classList.toggle('hidden', isConnected);
 
       if (dot && label) {
@@ -2103,7 +2123,7 @@
           <div class="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
             <div class="min-w-0 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${badgeCls}">${risk}% RISK</span>
+                <span onclick="scanInboxItem('${m.id}')" title="View threat explanation" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold cursor-pointer ${badgeCls}">${risk}% RISK</span>
                 ${m.deep_scanned ? '<span class="px-2 py-0.5 rounded-md text-[9px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400">Deep scan complete</span>' : ''}
                 <span class="text-[11px] font-mono text-slate-400">${escapeHtml(m.date || 'Recent')}</span>
                 ${(m.badges || []).map(b => {
@@ -2115,7 +2135,7 @@
                   return `<span class="px-2 py-0.5 rounded-md text-[9px] font-semibold border ${bClass}">${escapeHtml(b)}</span>`;
                 }).join(' ')}
               </div>
-              <p class="text-sm font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(m.subject)}</p>
+              <p onclick="scanInboxItem('${m.id}')" title="View threat explanation" class="text-sm font-semibold text-slate-900 dark:text-white truncate cursor-pointer">${escapeHtml(m.subject)}</p>
               <p class="text-xs font-mono text-slate-500 truncate">${escapeHtml(m.sender)}</p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
@@ -2147,6 +2167,11 @@
         const res = await fetch("/api/domains");
         const data = await res.json();
         state.blacklist = data.domains || [];
+        try {
+          const alRes = await fetch("/api/allowlist");
+          const alData = await alRes.json();
+          state.allowlist = alData.allowlist || alData.domains || [];
+        } catch (e) { state.allowlist = []; }
         renderSecurity();
         updateSecurityPostureUI();
       } catch (e) {
@@ -2187,7 +2212,35 @@
             </button>
           </div>`).join('');
       }
+
+      const al = document.getElementById('allowlist-items');
+      if (al) {
+        if (!state.allowlist.length) {
+          al.innerHTML = `<div class="p-4 text-xs text-slate-500 text-center">Your trusted sender allowlist is empty.</div>`;
+        } else {
+          al.innerHTML = state.allowlist.map(item => `
+            <div class="px-4 py-3 flex items-center justify-between gap-3 bg-slate-50/70 dark:bg-darkBg/60">
+              <div class="min-w-0">
+                <p class="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 truncate">${escapeHtml(item.entry)}</p>
+                <p class="text-[11px] text-slate-500 truncate">${escapeHtml(item.reason || 'Trusted sender')}</p>
+              </div>
+              <button onclick="deleteAllowlistEntry(${item.id})" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 transition" title="Remove">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+              </button>
+            </div>`).join('');
+        }
+      }
       renderAllIcons();
+    }
+
+    async function deleteAllowlistEntry(id) {
+      try {
+        await fetch(`/api/allowlist/${id}`, { method: "DELETE" });
+        showToast("Trusted sender removed from allowlist.");
+        loadBlacklist();
+      } catch (e) {
+        showToast("Error deleting trusted sender.");
+      }
     }
 
     async function deleteBlacklistDomain(id) {
@@ -2544,6 +2597,30 @@
           showToast("Failed to add domain.");
         }
       });
+
+      // Allowlist Add
+      const allowlistForm = document.getElementById('allowlist-form');
+      if (allowlistForm) {
+        allowlistForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const entry = document.getElementById('al-entry').value.trim();
+          const reason = document.getElementById('al-reason').value.trim();
+          try {
+            const res = await fetch("/api/allowlist", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ entry, reason })
+            });
+            const d = await res.json();
+            document.getElementById('al-entry').value = '';
+            document.getElementById('al-reason').value = '';
+            showToast(d.message || d.error || "Sender added to trusted allowlist.");
+            loadBlacklist();
+          } catch (err) {
+            showToast("Failed to add trusted sender.");
+          }
+        });
+      }
 
       // Clear History Modal
       const clrTrigger = document.getElementById('clear-history-trigger');

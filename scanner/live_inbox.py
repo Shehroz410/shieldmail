@@ -214,10 +214,10 @@ def fetch_microsoft_graph_messages(access_token: str, limit: int = 15, user_id: 
     """Fetches recent emails via official Microsoft Graph REST API."""
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
-        url = f"https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top={limit}&$select=id,subject,bodyPreview,from,receivedDateTime,hasAttachments"
+        url = f"https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top={limit}&$select=id,subject,bodyPreview,from,replyTo,receivedDateTime,hasAttachments"
         r = requests.get(url, headers=headers, timeout=8)
         if r.status_code != 200:
-            return {"success": False, "error": f"Microsoft Graph API returned {r.status_code}: {r.text}"}
+            return {"success": False, "status_code": r.status_code, "error": f"Microsoft Graph API returned {r.status_code}"}
 
         values = r.json().get("value", [])
         fetched = []
@@ -233,38 +233,45 @@ def fetch_microsoft_graph_messages(access_token: str, limit: int = 15, user_id: 
             date_str = v.get("receivedDateTime", "")
             snippet = v.get("bodyPreview", "")
 
-            from scanner.parser import ParsedEmail
+            reply_to_list = v.get("replyTo") or []
+            reply_to_email = ""
+            if reply_to_list:
+                reply_to_email = (reply_to_list[0].get("emailAddress") or {}).get("address", "")
+            from scanner.parser import ParsedEmail, extract_urls_from_text
             parsed = ParsedEmail(
                 input_type="microsoft_oauth",
                 sender_display_name=sender_name,
-                sender_address=sender_email,
-                sender_domain=sender_email.split("@")[-1] if "@" in sender_email else "",
-                reply_to_address=sender_email,
+                sender_address=sender_email.lower(),
+                sender_domain=sender_email.split("@")[-1].lower() if "@" in sender_email else "",
+                reply_to_address=reply_to_email.lower(),
+                reply_to_domain=reply_to_email.split("@")[-1].lower() if "@" in reply_to_email else "",
                 subject=subject,
                 date=date_str,
+                # Graph bodyPreview only: Outlook deep scans see the snippet,
+                # not full body/links/attachments. Reported as a limitation.
                 body_text=snippet,
-                body_html=f"<p>{snippet}</p>",
-                urls=[],
-                attachments=[],
-                spf_result="NONE",
-                dkim_result="NONE",
-                dmarc_result="NONE"
+                body_html="",
+                urls=[{"url": u, "anchor_text": u} for u in extract_urls_from_text(snippet)],
+                attachments=[{"filename": "attachment", "size": 0, "content_type": "application/octet-stream"}] if v.get("hasAttachments") else [],
             )
 
-            item_id = f"ms_{mid[:20]}"
+            import hashlib
+            item_id = "ms_" + hashlib.sha256(str(mid).encode("utf-8")).hexdigest()[:24]
             user_store[item_id] = {"parsed": parsed, "raw_bytes": snippet.encode("utf-8")}
             badges = assign_behavioral_badges(parsed)
+            risk = _estimate_lightweight_risk(parsed, badges)
 
             fetched.append({
                 "id": item_id,
                 "sender": f"{sender_name} <{sender_email}>" if sender_name else sender_email,
-                "reply_to": sender_email,
+                "reply_to": reply_to_email,
                 "subject": subject,
                 "date": date_str or "Recent",
                 "snippet": snippet[:140],
                 "attachments": ["Attachment"] if v.get("hasAttachments") else [],
-                "links_count": 0,
+                "links_count": len(parsed.urls),
                 "badges": badges,
+                "risk": risk,
                 "provider": "microsoft_oauth"
             })
 
