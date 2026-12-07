@@ -20,6 +20,7 @@ from database import (
     upsert_mailbox_messages, get_mailbox_messages, get_unscanned_mailbox_message_ids,
     update_mailbox_message_risk, flag_mailbox_messages,
     get_user_allowlist, add_allowlist_entry, delete_allowlist_entry,
+    get_mailbox_scan_log, get_mailbox_scan_counts,
     clear_user_mailbox_messages
 )
 from scanner.parser import parse_direct_input, parse_eml_bytes
@@ -1433,6 +1434,10 @@ def history():
     if not user_id:
         return jsonify({"history": []})
     items = get_scan_history(limit=limit, user_id=user_id)
+    if not items:
+        # Inbox deep scans happened but scan_history is empty (ephemeral
+        # serverless DB): surface the mailbox scan log instead of "no records".
+        items = get_mailbox_scan_log(user_id, limit=limit)
     return jsonify({"history": items})
 
 @app.route("/api/history/clear", methods=["POST"])
@@ -1443,11 +1448,24 @@ def clear_history():
     clear_scan_history(user_id=user_id)
     return jsonify({"message": "Scan history and counters reset successfully."})
 
-@app.route("/api/history/<int:scan_id>", methods=["GET"])
+@app.route("/api/history/<scan_id>", methods=["GET"])
 def history_detail(scan_id):
+    try:
+        scan_id = int(scan_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Scan record not found."}), 404
     user_id = session.get("user_id")
     if not user_id:
         return jsonify({"error": "Sign in to view scan history."}), 401
+    if scan_id < 0:
+        # Synthesized mailbox log row (see get_mailbox_scan_log).
+        for row in get_mailbox_scan_log(user_id, limit=200):
+            if row["id"] == scan_id:
+                row = dict(row)
+                row["indicators"] = []
+                row["ai_summary"] = "Deep scan from connected mailbox."
+                return jsonify(row)
+        return jsonify({"error": "Scan record not found."}), 404
     details = get_scan_details(scan_id, user_id=user_id)
     if not details:
         return jsonify({"error": "Scan record not found."}), 404
@@ -1690,6 +1708,20 @@ def get_stats():
 
     cursor.close()
     conn.close()
+
+    # Dashboard must reflect inbox deep scans even when scan_history rows
+    # were lost between ephemeral serverless instances.
+    if user_id:
+        mb_counts = get_mailbox_scan_counts(user_id)
+        if mb_counts["total"] > total_scans:
+            total_scans = mb_counts["total"]
+            phishing_count = max(phishing_count, mb_counts["phishing"])
+            suspicious_count = max(suspicious_count, mb_counts["suspicious"])
+            safe_count = max(safe_count, mb_counts["safe"])
+            if daily_safe and not any(daily_safe + daily_blocked + daily_flagged):
+                daily_safe[-1] = safe_count
+                daily_blocked[-1] = phishing_count
+                daily_flagged[-1] = suspicious_count
 
     return jsonify({
         "total_scans": total_scans,

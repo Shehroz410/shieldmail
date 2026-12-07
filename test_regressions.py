@@ -548,5 +548,86 @@ class Round2HardeningTests(unittest.TestCase):
                                       json={"email": email, "password": long_pw + "y"}).status_code, 401)
 
 
+class LiveBugRegressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        database.init_db()
+
+    def test_anon_gmail_connect_persists_session_and_mailbox(self):
+        """First connect as anon (no ShieldMail session) must persist:
+        next request sees logged-in user + connected mailbox."""
+        import urllib.parse as _up
+        client = app.test_client()
+        email = f"anon-{uuid.uuid4().hex[:8]}@example.test"
+        token_resp = SimpleNamespace(status_code=200, json=lambda: {
+            "access_token": "fixture-access", "refresh_token": "fixture-refresh",
+            "expires_in": 3600,
+            "scope": "https://www.googleapis.com/auth/gmail.readonly"})
+        userinfo_resp = SimpleNamespace(status_code=200, json=lambda: {
+            "email": email, "name": "Anon Tester", "id": "gid-fixture", "picture": ""})
+        with patch("app.get_google_client_id", return_value="fixture-client-id"), \
+             patch("app.get_google_client_secret", return_value="fixture-secret"), \
+             patch("requests.post", return_value=token_resp), \
+             patch("requests.get", return_value=userinfo_resp), \
+             patch("app._sync_user_mailbox", return_value={"success": True, "status": "completed"}):
+            login = client.get("/api/auth/google/mailbox/login")
+            self.assertEqual(login.status_code, 302)
+            state = _up.parse_qs(_up.urlparse(login.headers["Location"]).query)["state"][0]
+            self.assertNotEqual(state, "user_anon")
+            callback = client.get(f"/api/auth/google/mailbox/callback?code=fixture&state={state}")
+            self.assertEqual(callback.status_code, 302)
+            self.assertIn("mailbox_connected=gmail", callback.headers["Location"])
+            me = client.get("/api/auth/me").get_json()
+            self.assertTrue(me["logged_in"], me)
+            self.assertEqual(me["user"]["email"], email)
+            inbox = client.get("/api/inbox").get_json()
+            self.assertTrue(inbox["connected"], inbox)
+            self.assertEqual(inbox["mailboxes"][0]["email"], email)
+        user = database.get_user_by_email(email)
+        if user:
+            database.execute_sql("DELETE FROM user_mailboxes WHERE user_id = ?", (user["id"],))
+            database.execute_sql("DELETE FROM users WHERE id = ?", (user["id"],))
+
+    def test_stats_and_history_reflect_mailbox_deep_scans(self):
+        user = database.create_user(
+            email=f"stats-{uuid.uuid4().hex[:8]}@example.test", auth_provider="test")
+        try:
+            mb_id = database.add_user_mailbox(
+                user["id"], "gmail_oauth", "fixture@example.test", '{"access_token": "x"}')
+            database.upsert_mailbox_messages(user["id"], mb_id, [
+                {"id": "m1", "sender": "NayaPay <service@nayapay.com>",
+                 "subject": "Transaction", "risk": 2, "verdict": "Safe"},
+                {"id": "m2", "sender": "Phish <p@evil.example>",
+                 "subject": "Verify", "risk": 90, "verdict": "High Risk / Phishing"},
+            ])
+            database.update_mailbox_message_risk(user["id"], "m1", 0, "Safe")
+            database.update_mailbox_message_risk(user["id"], "m2", 93, "High Risk / Phishing")
+            database.clear_scan_history(user_id=user["id"])
+            client = app.test_client()
+            with client.session_transaction() as sess:
+                sess["user_id"] = user["id"]
+                sess["user_email"] = user["email"]
+            stats = client.get("/api/stats").get_json()
+            self.assertEqual(stats["total_scans"], 2)
+            self.assertEqual(stats["safe_count"], 1)
+            self.assertEqual(stats["phishing_count"], 1)
+            history = client.get("/api/history").get_json()["history"]
+            self.assertEqual(len(history), 2)
+            self.assertEqual({h["sender"] for h in history},
+                             {"NayaPay <service@nayapay.com>", "Phish <p@evil.example>"})
+            detail = client.get(f"/api/history/{history[0]['id']}")
+            self.assertEqual(detail.status_code, 200)
+        finally:
+            database.execute_sql("DELETE FROM mailbox_messages WHERE user_id = ?", (user["id"],))
+            database.execute_sql("DELETE FROM user_mailboxes WHERE user_id = ?", (user["id"],))
+            database.execute_sql("DELETE FROM users WHERE id = ?", (user["id"],))
+
+    def test_scan_result_includes_sender_and_subject(self):
+        result = scan(parse_direct_input(
+            "NayaPay <service@nayapay.com>", "Transaction Notification", "hello"))
+        self.assertEqual(result["sender"], "NayaPay <service@nayapay.com>")
+        self.assertEqual(result["subject"], "Transaction Notification")
+
+
 if __name__ == "__main__":
     unittest.main()

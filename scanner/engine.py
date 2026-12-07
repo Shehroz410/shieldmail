@@ -339,8 +339,14 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
             action=action
         )
 
+    _sender_display = (
+        f"{parsed_email.sender_display_name} <{parsed_email.sender_address}>"
+        if parsed_email.sender_display_name and parsed_email.sender_address
+        else (parsed_email.sender_address or parsed_email.sender_display_name or "Unknown Sender"))
     return {
         "scan_id": scan_id,
+        "sender": _sender_display,
+        "subject": parsed_email.subject or "(No Subject)",
         "final_risk_score": final_risk_score,
         "raw_weighted_score": raw_final_score,
         "technical_score": tech_score,

@@ -728,6 +728,54 @@ def save_scan_result(sender, subject, risk_score, verdict, input_type, technical
 
     return scan_id
 
+def get_mailbox_scan_log(user_id: int, limit: int = 50) -> list:
+    """Deep-scanned mailbox messages shaped as audit-log rows.
+
+    Used when scan_history has no rows for the user (e.g. ephemeral
+    serverless SQLite lost the history table between instances) so the
+    dashboard/log still reflect the inbox deep scans that did happen.
+    IDs are negated mailbox row IDs to avoid colliding with scan IDs.
+    """
+    if not user_id:
+        return []
+    rows = execute_sql("""
+        SELECT id, sender, subject, risk_score, verdict, action, synced_at
+        FROM mailbox_messages
+        WHERE user_id = ? AND deep_scanned = 1
+        ORDER BY synced_at DESC, id DESC
+        LIMIT ?
+    """, (user_id, limit), fetchall=True) or []
+    return [{
+        "id": -int(r["id"]),
+        "sender": r.get("sender") or "Unknown",
+        "subject": r.get("subject") or "(No Subject)",
+        "final_risk_score": float(r.get("risk_score") or 0),
+        "verdict": r.get("verdict") or "Safe",
+        "action": r.get("action"),
+        "scan_date": r.get("synced_at"),
+        "input_type": "mailbox_sync",
+        "threat_count": 0,
+        "source": "mailbox",
+    } for r in rows]
+
+def get_mailbox_scan_counts(user_id: int) -> dict:
+    if not user_id:
+        return {"total": 0, "phishing": 0, "suspicious": 0, "safe": 0}
+    rows = execute_sql("""
+        SELECT risk_score FROM mailbox_messages
+        WHERE user_id = ? AND deep_scanned = 1
+    """, (user_id,), fetchall=True) or []
+    counts = {"total": len(rows), "phishing": 0, "suspicious": 0, "safe": 0}
+    for r in rows:
+        score = float(r.get("risk_score") or 0)
+        if score >= 70:
+            counts["phishing"] += 1
+        elif score >= 31:
+            counts["suspicious"] += 1
+        else:
+            counts["safe"] += 1
+    return counts
+
 def get_scan_history(limit=50, user_id=None):
     """Fetches scan history with tenant isolation. If user_id is provided, filters by user."""
     if not user_id:

@@ -206,8 +206,8 @@
           <button id="auth-trigger" class="flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-xl bg-white dark:bg-darkCard border border-slate-200/80 dark:border-slate-800 hover:border-blue-400 transition">
             <span id="auth-avatar" class="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-xs font-bold flex items-center justify-center">?</span>
             <div class="hidden sm:block text-left leading-tight">
-              <p id="auth-label" class="text-xs font-semibold text-slate-900 dark:text-white max-w-[110px] truncate">Guest User</p>
-              <p id="auth-sublabel" class="text-[10px] text-slate-400 font-medium">Sign In / Register</p>
+              <p id="auth-label" class="text-xs font-semibold text-slate-900 dark:text-white max-w-[110px] truncate">Loading…</p>
+              <p id="auth-sublabel" class="text-[10px] text-slate-400 font-medium">Checking session…</p>
             </div>
           </button>
         </div>
@@ -545,7 +545,7 @@
               <div class="flex flex-wrap items-center gap-2.5">
                 <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 text-xs font-medium">
                   <span id="inbox-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
-                  <span>Mailbox: <span id="inbox-account-label" class="font-mono text-slate-500">Not connected</span></span>
+                  <span>Mailbox: <span id="inbox-account-label" class="font-mono text-slate-500">Checking…</span></span>
                 </div>
                 <span id="inbox-sync-meta" class="text-[11px] font-mono text-slate-400"></span>
               </div>
@@ -1011,6 +1011,7 @@
       activeRange: 'weekly',
       inboxFilter: 'all',
       user: null,             // Live from /api/auth/me
+      authResolved: false,    // false until first /api/auth/me resolves (no Guest flash)
       mailbox: null,          // Live from /api/inbox
       authConfig: null,       // Live from /api/auth/config
       lastResult: null,       // Live from backend scan
@@ -1028,6 +1029,15 @@
         { id: 'r_bec_intent', name: 'First-Time Financial Wire BEC', code: 'behavior.first_sender && nlp.wire_req', severity: 'MEDIUM', enabled: true }
       ]
     };
+
+    // Restore cached identity immediately so reloads don't flash
+    // Guest/not-connected while the session check is in flight.
+    try {
+      const _cachedUser = JSON.parse(localStorage.getItem('shieldmail_user') || 'null');
+      const _cachedMailbox = JSON.parse(localStorage.getItem('shieldmail_mailbox') || 'null');
+      if (_cachedUser && _cachedUser.email) state.user = _cachedUser;
+      if (_cachedMailbox && _cachedMailbox.email) state.mailbox = _cachedMailbox;
+    } catch (e) {}
 
     let overviewChart = null;
     let rateDonutChart = null;
@@ -1105,12 +1115,9 @@
           try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
         }
       } catch (e) {
-        state.user = null;
-        state.mailbox = null;
-        state.inbox = [];
-        try { localStorage.removeItem('shieldmail_user'); } catch (clearError) {}
-        try { localStorage.removeItem('shieldmail_mailbox'); } catch (clearError) {}
+        // Network hiccup: keep cached identity instead of flashing Guest.
       }
+      state.authResolved = true;
       updateAuthUI();
       if (state.user) {
         loadInbox();
@@ -1175,6 +1182,12 @@
       const labelEl = document.getElementById('auth-label');
       const sublabelEl = document.getElementById('auth-sublabel');
 
+      if (!state.authResolved && !state.user) {
+        avatarEl.textContent = '…';
+        labelEl.textContent = 'Loading…';
+        sublabelEl.textContent = 'Checking session…';
+        return;
+      }
       if (state.user) {
         const initial = (state.user.name || state.user.email || 'S')[0].toUpperCase();
         avatarEl.textContent = initial;
@@ -2091,6 +2104,10 @@
         return status === state.inboxFilter;
       });
 
+      if (!items.length && !state.authResolved && !state.mailbox) {
+        list.innerHTML = `<div class="py-12 px-4 text-center text-slate-500 text-xs">Checking mailbox connection…</div>`;
+        return;
+      }
       if (!items.length) {
         const isConn = Boolean(state.mailbox);
         if (isConn) {
@@ -2167,9 +2184,17 @@
       try {
         const res = await fetch(`/api/inbox/scan/${encodeURIComponent(msgId)}`, { method: "POST" });
         const d = await res.json();
+        const item = state.inbox.find(m => String(m.id) === String(msgId));
+        if (item && typeof d.final_risk_score === 'number') {
+          item.risk = d.final_risk_score;
+          item.verdict = d.verdict;
+          item.deep_scanned = true;
+          renderInbox();
+        }
         switchView('scanner');
         renderResult(d);
         loadStats();
+        loadHistory();
       } catch (err) {
         showToast("Failed to scan mailbox item.");
       }
