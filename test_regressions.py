@@ -914,19 +914,70 @@ const durableRow = Object.assign({}, record, {
 const mergedDurable = store.mergeRecords(inbox.concat([durableRow]), local);
 assert.strictEqual(mergedDurable.length, 4);
 assert.strictEqual(store.countsFromRecords(mergedDurable).total, 4);
-// Larger durable server totals are preserved (history list is capped).
-assert.strictEqual(store.mergeCounts(
-  { total: 500, phishing: 10, suspicious: 5, safe: 485 }, mergedDurable).total, 500);
-// Daily activity includes the local-only manual scan.
+// Round 5: counters EXACTLY equal the visible Log. A larger (or
+// smaller) server total from another ephemeral instance must not make
+// counters disagree with the rows on screen (live: Total 4 vs 5 rows,
+// momentarily 7 vs 1 row).
+assert.deepStrictEqual(store.mergeCounts(
+  { total: 500, phishing: 10, suspicious: 5, safe: 485 }, mergedDurable),
+  { total: 4, phishing: 1, suspicious: 0, safe: 3 });
+assert.deepStrictEqual(store.mergeCounts(
+  { total: 7, phishing: 1, suspicious: 0, safe: 6 }, mergedEphemeral),
+  { total: 4, phishing: 1, suspicious: 0, safe: 3 });
+// Daily activity derives from the same visible records only.
 const daily = store.mergeDailyActivity(
   { labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
-    safe: [0,0,0,0,0,0,3], blocked: [0,0,0,0,0,0,0], flagged: [0,0,0,0,0,0,0] },
+    safe: [0,0,0,0,0,0,99], blocked: [0,0,0,0,0,0,99], flagged: [0,0,0,0,0,0,0] },
   mergedEphemeral, 'weekly', '2026-12-07T17:00:00Z');
 assert.strictEqual(daily.blocked[daily.blocked.length - 1], 1);
 assert.strictEqual(daily.safe[daily.safe.length - 1], 3);
-// Clear removes the fallback copy.
+
+// Round 5 live scenario: 2 manual (crypto phishing + safe) + 3 inbox
+// deep scans = Log 5, counters 5/1/0/4, dashboard table latest 4 of
+// the same set.
+const safeManual = store.recordFromResult({
+  scan_uid: 'uid-safe-1', sender: 'Sarah <sarah@company.example>',
+  subject: 'Meeting tomorrow', final_risk_score: 0, verdict: 'Safe',
+  input_type: 'direct_input', scan_date: '2026-12-07T16:55:00Z',
+  indicators: []
+}, user);
+const liveSet = store.mergeRecords(inbox, local.concat([safeManual]));
+const view = store.deriveScanView(liveSet, 4);
+assert.strictEqual(view.logRows.length, 5);
+assert.strictEqual(view.dashboardRows.length, 4);
+assert.deepStrictEqual(view.counts,
+  { total: 5, phishing: 1, suspicious: 0, safe: 4 });
+assert.deepStrictEqual(view.dashboardRows, view.logRows.slice(0, 4));
+// Dashboard table is not a manual-only subset.
+assert(view.dashboardRows.some(r => r.source === 'mailbox'));
+
+// Cached merged Log survives an ephemeral subset response: server
+// returns only the 3 inbox rows (manual rows lost) and counters/Log
+// still agree at 5 instead of dropping.
+assert.strictEqual(store.cacheRecords(storage, user, liveSet), true);
+const cached = store.loadCachedRecords(storage, user);
+assert.strictEqual(cached.length, 5);
+assert(!JSON.stringify(cached).includes('SECRET'), 'body cached');
+const afterSubset = store.mergeRecords(inbox.concat(cached), local);
+const viewAfter = store.deriveScanView(afterSubset, 4);
+assert.strictEqual(viewAfter.logRows.length, 5);
+assert.deepStrictEqual(viewAfter.counts,
+  { total: 5, phishing: 1, suspicious: 0, safe: 4 });
+// Same inbox deep scan as scan_history row + cached mailbox row = once.
+const inboxAsScanRow = {
+  id: 42, sender: inbox[0].sender, subject: inbox[0].subject,
+  final_risk_score: 2, verdict: 'Safe', input_type: 'mailbox_sync',
+  scan_date: inbox[0].scan_date, source: 'scan'
+};
+const deduped = store.mergeRecords([inboxAsScanRow].concat(cached), local);
+assert.strictEqual(store.deriveScanView(deduped, 4).logRows.length, 5);
+// Cache is owner-scoped.
+assert.deepStrictEqual(
+  store.loadCachedRecords(storage, { email: 'other@example.test' }), []);
+// Clear removes manual fallback AND cached Log.
 store.clearRecords(storage, user);
 assert.deepStrictEqual(store.loadRecords(storage, user), []);
+assert.deepStrictEqual(store.loadCachedRecords(storage, user), []);
 console.log('manual-scan-store ok');
 """
         store_path = str(Path(__file__).with_name("static") / "js" / "manual-scan-store.js")
@@ -947,6 +998,22 @@ console.log('manual-scan-store ok');
         self.assertGreaterEqual(index.count("refreshHistoryAndStats()"), 4)
         self.assertIn("store.clearRecords(localStorage, state.user)", index)
         self.assertIn("applyMergedHistory([])", index)
+        # Round 5: one derivation for counters/table/Log on every path.
+        self.assertIn("store.deriveScanView(state.history || [], 4)", index)
+        self.assertIn("scanView().counts", index)
+        self.assertIn("scanView().dashboardRows", index)
+        self.assertIn("scanView().logRows", index)
+        self.assertNotIn("store.mergeCounts(", index)
+        self.assertNotIn("store.mergeDailyActivity(", index)
+        # Cached merged Log merged back in + saved on every apply.
+        self.assertIn("store.loadCachedRecords(localStorage, state.user)", index)
+        self.assertIn("store.cacheRecords(localStorage, state.user, state.history)", index)
+        # Log rows (and dashboard rows) open the explanation view.
+        self.assertGreaterEqual(
+            index.count('onclick="inspectHistoryItem(${JSON.stringify(String('), 3)
+        self.assertIn("renderStoredHistoryItem(local)", index)
+        # Sync + navigation refresh history and stats together.
+        self.assertGreaterEqual(index.count("refreshHistoryAndStats()"), 6)
 
     def test_guest_manual_scan_creates_no_orphan_rows(self):
         before = database.execute_sql(

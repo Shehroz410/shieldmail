@@ -867,7 +867,7 @@
 
   <div id="toast" class="hidden fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-xl fade-up"></div>
 
-  <script src="/static/js/manual-scan-store.js"></script>
+  <script src="/static/js/manual-scan-store.js?v=5"></script>
   <script>
     const VIEW_TITLES = {
       dashboard: 'Dashboard',
@@ -1061,44 +1061,60 @@
       try { return store.loadRecords(localStorage, state.user); } catch (e) { return []; }
     }
 
+    function cachedHistoryRecords() {
+      const store = manualScanStore();
+      if (!store || !state.user || !store.loadCachedRecords) return [];
+      try { return store.loadCachedRecords(localStorage, state.user); } catch (e) { return []; }
+    }
+
     function mergedHistoryRows(serverRows) {
       const store = manualScanStore();
       if (!store || !state.user) return Array.isArray(serverRows) ? serverRows : [];
-      return store.mergeRecords(serverRows || [], localManualRecords());
+      // Server rows + local manual copies + cached merged Log, deduped.
+      // The cache stops the visible Log (and totals) shrinking when a
+      // request lands on an ephemeral instance with a subset of rows.
+      return store.mergeRecords(
+        (serverRows || []).concat(cachedHistoryRecords()),
+        localManualRecords());
+    }
+
+    // ONE derivation for counters, dashboard audit table and Log.
+    function scanView() {
+      const store = manualScanStore();
+      if (store && store.deriveScanView) {
+        return store.deriveScanView(state.history || [], 4);
+      }
+      const rows = state.history || [];
+      return {
+        records: rows, logRows: rows, dashboardRows: rows.slice(0, 4),
+        counts: { total: rows.length, phishing: 0, suspicious: 0, safe: 0 }
+      };
     }
 
     function applyMergedHistory(serverRows) {
       state.serverHistory = Array.isArray(serverRows) ? serverRows : [];
       state.history = mergedHistoryRows(state.serverHistory);
+      const store = manualScanStore();
+      if (store && state.user && store.cacheRecords) {
+        try { store.cacheRecords(localStorage, state.user, state.history); } catch (e) {}
+      }
       renderHistory();
-      renderDashboardWidgets();
       refreshCountersFromMerged();
     }
 
     function refreshCountersFromMerged() {
       const store = manualScanStore();
       const server = state.serverStats || {};
-      let counts;
-      if (!state.user) {
-        counts = { total: 0, phishing: 0, suspicious: 0, safe: 0 };
-      } else if (store) {
-        counts = store.mergeCounts({
-          total: server.total_scans || 0,
-          phishing: server.phishing_count || 0,
-          suspicious: server.suspicious_count || 0,
-          safe: server.safe_count || 0
-        }, state.history || []);
-      } else {
-        counts = {
-          total: server.total_scans || 0,
-          phishing: server.phishing_count || 0,
-          suspicious: server.suspicious_count || 0,
-          safe: server.safe_count || 0
-        };
-      }
+      // Counters derive from the exact record set the Log shows.
+      // Server totals are NOT merged in: they can come from another
+      // ephemeral instance and disagreed with the visible Log
+      // (Total 4 vs 5 Log rows; momentarily 7 vs 1 row).
+      const counts = state.user
+        ? scanView().counts
+        : { total: 0, phishing: 0, suspicious: 0, safe: 0 };
 
-      let topIndicators = server.top_indicators || [];
-      if (!topIndicators.length && state.history && state.history.length) {
+      let topIndicators = [];
+      if (state.history && state.history.length) {
         const byType = {};
         state.history.forEach(row => {
           (row.indicators || []).forEach(ind => {
@@ -1111,6 +1127,7 @@
           .sort((a, b) => b.cnt - a.cnt)
           .slice(0, 5);
       }
+      if (!topIndicators.length) topIndicators = server.top_indicators || [];
 
       state.stats = Object.assign({}, server, {
         total_scans: counts.total,
@@ -1135,8 +1152,8 @@
       setText('donut-pct', `${pct}%`);
 
       if (overviewChart && store) {
-        const daily = store.mergeDailyActivity(
-          server.daily_activity, state.history || [], state.activeRange);
+        const daily = store.dailyActivity(
+          state.history || [], state.activeRange);
         overviewChart.data.labels = daily.labels;
         overviewChart.data.datasets[0].data = daily.safe;
         overviewChart.data.datasets[1].data = daily.blocked;
@@ -1211,12 +1228,14 @@
           : 'mobile-nav-btn flex flex-col items-center py-1 rounded-lg text-[10px] font-medium text-slate-500 transition';
       });
 
-      if (view === 'dashboard') {
-        loadStats();
-        renderDashboardWidgets();
+      if (view === 'dashboard' || view === 'history') {
+        // Render immediately from the merged set, then refresh both
+        // history and stats so table/Log/counters converge together.
+        renderHistory();
+        refreshCountersFromMerged();
+        refreshHistoryAndStats();
       }
       if (view === 'inbox') loadInbox();
-      if (view === 'history') loadHistory();
       if (view === 'security') loadBlacklist();
       if (view === 'scanner' && state.lastResult) {
         setTimeout(() => renderRadarChart(state.lastResult), 60);
@@ -1553,7 +1572,7 @@
 
     function renderDashboardWidgets() {
       const tbody = document.getElementById('dash-threats-tbody');
-      const threats = state.history.slice(0, 4);
+      const threats = scanView().dashboardRows;
 
       if (!threats.length) {
         tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-xs">No scan records in audit log.</td></tr>`;
@@ -2005,7 +2024,7 @@
     function renderHistory() {
       const q = (document.getElementById('history-search').value || '').toLowerCase().trim();
       const tbody = document.getElementById('history-tbody');
-      const rows = state.history.filter(h => !q || (h.sender || '').toLowerCase().includes(q) || (h.subject || '').toLowerCase().includes(q));
+      const rows = scanView().logRows.filter(h => !q || (h.sender || '').toLowerCase().includes(q) || (h.subject || '').toLowerCase().includes(q));
 
       if (!rows.length) {
         const msg = q
@@ -2023,7 +2042,7 @@
         const timeStr = h.scan_date ? new Date(h.scan_date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (h.time || 'Recent');
 
         return `
-          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+          <tr onclick="inspectHistoryItem(${JSON.stringify(String(h.id))})" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
             <td class="py-3.5 px-5 font-mono text-slate-500 whitespace-nowrap">${escapeHtml(timeStr)}</td>
             <td class="py-3.5 px-4 font-mono font-medium text-slate-900 dark:text-slate-200 max-w-[190px] truncate">${escapeHtml(h.sender || 'Unknown')}</td>
             <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300 max-w-[240px] truncate">${escapeHtml(h.subject || 'No Subject')}</td>
@@ -2034,28 +2053,36 @@
       }).join('');
     }
 
+    function renderStoredHistoryItem(row) {
+      document.getElementById('inp-sender').value = row.sender || '';
+      document.getElementById('inp-replyto').value = row.reply_to || '';
+      document.getElementById('inp-subject').value = row.subject || '';
+      document.getElementById('inp-body').value = '';
+      switchView('scanner');
+      renderResult(Object.assign({}, row, {
+        scan_id: row.server_scan_id == null ? row.id : row.server_scan_id,
+        indicators: row.indicators || [],
+        ai_summary: row.ai_summary || (row.source === 'mailbox'
+          ? 'Deep scan from connected mailbox.' : ''),
+        scores: {
+          technical: row.technical_score || 0,
+          link_attachment: row.link_score || 0,
+          ai_intent: row.ai_score || 0
+        }
+      }));
+    }
+
     async function inspectHistoryItem(id) {
       const local = (state.history || []).find(h => String(h.id) === String(id));
+      // Local-only manual copies have no server row to fetch.
       if (local && local.source === 'manual_local') {
-        document.getElementById('inp-sender').value = local.sender || '';
-        document.getElementById('inp-replyto').value = '';
-        document.getElementById('inp-subject').value = local.subject || '';
-        document.getElementById('inp-body').value = '';
-        switchView('scanner');
-        renderResult(Object.assign({}, local, {
-          scan_id: local.server_scan_id,
-          indicators: local.indicators || [],
-          scores: {
-            technical: local.technical_score || 0,
-            link_attachment: local.link_score || 0,
-            ai_intent: local.ai_score || 0
-          }
-        }));
+        renderStoredHistoryItem(local);
         return;
       }
       try {
-        const res = await fetch(`/api/history/${id}`);
-        const d = await res.json();
+        const res = await fetch(`/api/history/${encodeURIComponent(id)}`);
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d || d.error) throw new Error(d.error || 'not found');
         document.getElementById('inp-sender').value = d.sender || '';
         document.getElementById('inp-replyto').value = d.reply_to || '';
         document.getElementById('inp-subject').value = d.subject || '';
@@ -2064,7 +2091,11 @@
         switchView('scanner');
         renderResult(d);
       } catch (e) {
-        showToast("Error inspecting audit record.");
+        // Ephemeral instance may not have this row (cached/mailbox Log
+        // rows): open the explanation from stored metadata instead of
+        // doing nothing.
+        if (local) renderStoredHistoryItem(local);
+        else showToast("Error inspecting audit record.");
       }
     }
 
@@ -2193,6 +2224,8 @@
         const res = await fetch("/api/inbox/sync", { method: "POST" });
         const data = await res.json();
         applyInboxPayload(data);
+        // Deep scans from this sync belong in the Log/counters too.
+        refreshHistoryAndStats();
 
         if (!data.connected) stopMailboxAutoSync();
         if (res.ok && data.success) {
