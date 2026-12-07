@@ -4,6 +4,7 @@ All network access is mocked; no real mailbox is touched.
 Run: python -m unittest test_regressions -v
 """
 import glob
+import json
 import socket
 import unittest
 import uuid
@@ -317,6 +318,92 @@ class RegressionTests(unittest.TestCase):
             })
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.get_json()["verdict"], "Safe")
+
+
+class SecretPersistenceTests(unittest.TestCase):
+    """Serverless restart simulation: secrets must be stable across
+    processes when any hosting env secret exists (Gmail 'connect kiya but
+    connect show nai huwa' bug), with dedicated env vars taking precedence."""
+
+    def _config_in_subprocess(self, env_extra):
+        import os, subprocess, sys
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("SECRET_KEY", "ENCRYPTION_KEY", "ENCRYPTION_MASTER_KEY",
+                            "GOOGLE_CLIENT_SECRET", "GOOGLE_OAUTH_CLIENT_SECRET",
+                            "MICROSOFT_CLIENT_SECRET", "DATABASE_URL", "POSTGRES_URL",
+                            "GEMINI_API_KEY")}
+        env.update(env_extra)
+        env["DATABASE_PATH"] = "/tmp/shieldmail_test_restart.db"
+        code = (
+            "import hashlib, json;"
+            "from config import Config;"
+            "from scanner.crypto import encrypt_credential, decrypt_credential;"
+            "ct = encrypt_credential('mailbox-token-fixture');"
+            "print(json.dumps({"
+            "'secret_hash': hashlib.sha256(Config.SECRET_KEY.encode()).hexdigest(),"
+            "'enc_hash': hashlib.sha256(Config.ENCRYPTION_MASTER_KEY.encode()).hexdigest(),"
+            "'stable': Config.SESSION_PERSISTENCE_STABLE,"
+            "'secret_source': Config.SECRET_KEY_SOURCE,"
+            "'ciphertext': ct,"
+            "'roundtrip': decrypt_credential(ct)}))"
+        )
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                             text=True, env=env, cwd=".", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-2000:])
+        return json.loads(out.stdout.strip().splitlines()[-1])
+
+    def test_derived_secrets_survive_restart(self):
+        env = {"GOOGLE_CLIENT_SECRET": "fixture-google-secret-for-tests"}
+        first = self._config_in_subprocess(env)
+        second = self._config_in_subprocess(env)  # simulated cold start
+        self.assertTrue(first["stable"])
+        self.assertEqual(first["secret_source"], "derived")
+        self.assertEqual(first["secret_hash"], second["secret_hash"])
+        self.assertEqual(first["enc_hash"], second["enc_hash"])
+        self.assertNotEqual(first["secret_hash"], first["enc_hash"])  # domain separation
+        self.assertEqual(first["roundtrip"], "mailbox-token-fixture")
+
+    def test_dedicated_env_vars_take_precedence(self):
+        env = {"GOOGLE_CLIENT_SECRET": "fixture-google-secret-for-tests",
+               "SECRET_KEY": "fixture-dedicated-secret",
+               "ENCRYPTION_KEY": "fixture-dedicated-encryption"}
+        import hashlib
+        result = self._config_in_subprocess(env)
+        self.assertEqual(result["secret_source"], "env")
+        self.assertEqual(result["secret_hash"],
+                         hashlib.sha256(b"fixture-dedicated-secret").hexdigest())
+
+    def test_no_env_secret_is_flagged_ephemeral(self):
+        result = self._config_in_subprocess({})
+        self.assertFalse(result["stable"])
+        self.assertEqual(result["secret_source"], "ephemeral")
+
+    def test_decrypt_failure_surfaces_clear_reconnect_error(self):
+        database.init_db()
+        user = database.create_user(
+            email=f"decrypt-{uuid.uuid4().hex}@example.test", auth_provider="test")
+        try:
+            mb_id = database.add_user_mailbox(
+                user["id"], "gmail_oauth", "fixture@example.test",
+                '{"access_token": "fixture", "refresh_token": "fixture"}')
+            # Corrupt the stored ciphertext to simulate an encryption-key change.
+            database.execute_sql(
+                "UPDATE user_mailboxes SET encrypted_credentials = ? WHERE id = ?",
+                ("v1:aW52YWxpZA==:aW52YWxpZA==", mb_id))
+            client = app.test_client()
+            with client.session_transaction() as sess:
+                sess["user_id"] = user["id"]
+                sess["user_email"] = user["email"]
+            res = client.post("/api/inbox/sync")
+            self.assertEqual(res.status_code, 401)
+            payload = res.get_json()
+            self.assertEqual(payload["status"], "reconnect_required")
+            self.assertIn("could not be decrypted", payload["error"])
+            inbox = client.get("/api/inbox").get_json()
+            self.assertIn("could not be decrypted", inbox.get("error") or "")
+        finally:
+            database.execute_sql("DELETE FROM user_mailboxes WHERE user_id = ?", (user["id"],))
+            database.execute_sql("DELETE FROM users WHERE id = ?", (user["id"],))
 
 
 if __name__ == "__main__":

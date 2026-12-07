@@ -1113,9 +1113,12 @@
         const res = await fetch("/api/auth/config?_t=" + Date.now(), { cache: "no-store" });
         if (res.ok) {
           const cfg = await res.json();
-          if (cfg && cfg.google_client_id) {
+          if (cfg) {
             state.authConfig = cfg;
-            initGoogleSignIn();
+            if (cfg.session_persistence_warning) {
+              showToast(cfg.session_persistence_warning);
+            }
+            if (cfg.google_client_id) initGoogleSignIn();
           }
         }
       } catch (e) {}

@@ -13,7 +13,7 @@ def _get_derived_key() -> bytes:
     raw_key = (
         getattr(Config, "ENCRYPTION_MASTER_KEY", None)
         or getattr(Config, "ENCRYPTION_KEY", None)
-        or getattr(Config, "SECRET_KEY", "shieldmail-master-kek-32bytes-secret-2026")
+        or getattr(Config, "SECRET_KEY", "")
     )
     return hashlib.sha256(raw_key.encode("utf-8")).digest()
 

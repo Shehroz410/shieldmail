@@ -249,6 +249,12 @@ def auth_config():
         "gemini_active": bool(Config.GEMINI_API_KEY),
         "safe_browsing_active": bool(Config.SAFE_BROWSING_API_KEY),
         "encryption_active": True,
+        "session_persistence_stable": bool(getattr(Config, "SESSION_PERSISTENCE_STABLE", False)),
+        "session_persistence_warning": None if getattr(Config, "SESSION_PERSISTENCE_STABLE", False) else (
+            "Server secret is not stable across restarts: logins and mailbox "
+            "connections will not persist. Set SECRET_KEY and ENCRYPTION_KEY "
+            "environment variables in the hosting dashboard."
+        ),
         "database_type": "PostgreSQL" if is_postgres() else "SQLite",
         "gemini_model": Config.GEMINI_MODEL
     })
@@ -921,6 +927,12 @@ def _resolve_user_mailbox_and_creds(user_id: int, mailbox_id: int = None) -> tup
         if mb_dec and mb_dec.get("credentials"):
             creds = json.loads(mb_dec["credentials"])
     except Exception:
+        # Stored credentials exist but cannot be decrypted (server
+        # ENCRYPTION_KEY changed / was ephemeral). Surface this clearly
+        # instead of silently showing the mailbox as disconnected.
+        logger.warning("[MAILBOX] user_id=%s mailbox_id=%s credential decryption failed", user_id, mb.get("id"))
+        mb = dict(mb)
+        mb["_decrypt_error"] = True
         creds = {}
 
     if not creds.get("access_token") and session.get("mailbox_access_token"):
@@ -966,6 +978,12 @@ def _sync_user_mailbox(user_id: int, mailbox_id: int = None, limit: int = 15) ->
     mb, creds = _resolve_user_mailbox_and_creds(user_id, mailbox_id=mailbox_id)
     if not mb:
         return {"success": False, "status": "disconnected", "error": "No mailbox connected."}
+    if mb.get("_decrypt_error") and not creds.get("access_token") and not creds.get("password"):
+        msg = ("Stored mailbox credentials could not be decrypted because the "
+               "server encryption key changed. Please reconnect your mailbox. "
+               "Admin: set stable SECRET_KEY and ENCRYPTION_KEY environment variables.")
+        update_mailbox_sync_status(mb["id"], user_id, "reconnect_required", error=msg)
+        return {"success": False, "status": "reconnect_required", "error": msg}
 
     provider = mb.get("provider", "gmail_oauth")
     if provider == "gmail_oauth":
@@ -1165,10 +1183,16 @@ def get_inbox():
         })
 
     # Recover mailbox record in ephemeral SQLite if needed
-    _resolve_user_mailbox_and_creds(user_id)
+    _mb, _creds = _resolve_user_mailbox_and_creds(user_id)
     sync_outcome = None
     if request.args.get("force_sync") == "1":
         sync_outcome = _sync_user_mailbox(user_id)
+    elif _mb and _mb.get("_decrypt_error") and not _creds.get("access_token"):
+        sync_outcome = {
+            "success": False, "status": "reconnect_required",
+            "error": ("Stored mailbox credentials could not be decrypted because the "
+                      "server encryption key changed. Please reconnect your mailbox."),
+        }
 
     return jsonify(_build_inbox_payload(user_id, sync_outcome=sync_outcome))
 
