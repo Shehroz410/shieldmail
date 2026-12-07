@@ -321,6 +321,7 @@ def init_db():
         ("scan_history", f"ALTER TABLE scan_history {add_col} ai_summary TEXT"),
         ("scan_history", f"ALTER TABLE scan_history {add_col} ai_analysis_json TEXT"),
         ("scan_history", f"ALTER TABLE scan_history {add_col} action TEXT"),
+        ("scan_history", f"ALTER TABLE scan_history {add_col} scan_uid TEXT"),
         ("threat_indicators", f"ALTER TABLE threat_indicators {add_col} rule_id TEXT"),
         ("threat_indicators", f"ALTER TABLE threat_indicators {add_col} weight INTEGER DEFAULT 0"),
     ]
@@ -337,6 +338,17 @@ def init_db():
                 except Exception:
                     pass
                 conn.rollback()
+
+    try:
+        cursor.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_scan_history_scan_uid "
+            "ON scan_history(scan_uid)")
+        conn.commit()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
 
     try:
         cursor.execute("UPDATE users SET email = username WHERE (email IS NULL OR email = '') AND username IS NOT NULL")
@@ -683,7 +695,7 @@ def delete_user_mailbox(mailbox_id: int, user_id: int) -> bool:
 
 # ----------------- Scan History & Audit Log (Tenant-Isolated, Zero Body Storage) -----------------
 
-def save_scan_result(sender, subject, risk_score, verdict, input_type, technical_score, link_score, ai_score, indicators, override_applied=False, user_id=None, ai_summary=None, ai_analysis=None, action=None):
+def save_scan_result(sender, subject, risk_score, verdict, input_type, technical_score, link_score, ai_score, indicators, override_applied=False, user_id=None, ai_summary=None, ai_analysis=None, action=None, scan_uid=None):
     """
     Saves scan metadata and threat indicators adhering to Zero Body Storage policy.
     Raw email text is NOT saved. The AI rationale/signals ARE saved so reopening
@@ -701,16 +713,19 @@ def save_scan_result(sender, subject, risk_score, verdict, input_type, technical
         except (TypeError, ValueError):
             ai_analysis_json = None
 
+    if not scan_uid:
+        import uuid as _uuid
+        scan_uid = str(_uuid.uuid4())
     scan_id = execute_sql("""
         INSERT INTO scan_history (
             user_id, sender, sender_domain, subject, final_risk_score,
             verdict, input_type, technical_score, link_score, ai_score, override_applied,
-            ai_summary, ai_analysis_json, action
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ai_summary, ai_analysis_json, action, scan_uid
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         user_id, sender, sender_domain, subject, risk_score,
         verdict, input_type, technical_score, link_score, ai_score, 1 if override_applied else 0,
-        ai_summary, ai_analysis_json, action
+        ai_summary, ai_analysis_json, action, scan_uid
     ), return_lastrowid=True)
 
     for ind in indicators:

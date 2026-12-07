@@ -130,6 +130,47 @@ def _scan_preferences() -> dict:
         "disabled_rules": session.get("pref_disabled_rules", []),
     }
 
+def _resolve_session_user_id():
+    """Canonical user id for this session on THIS database instance.
+
+    On ephemeral serverless SQLite, numeric user ids are instance-local:
+    a session cookie minted on instance A can carry user_id=3 while the
+    same person is user_id=1 (or absent) on instance B, and id 3 there may
+    be somebody else entirely. The signed session email is the stable
+    identity, so resolve by email first, recreate the user row on this
+    instance when missing, and rewrite session["user_id"] to the local id.
+    Without this, scans/history/stats each query a different scope and
+    records appear to vanish between requests.
+    """
+    email = str(session.get("user_email") or "").strip().lower()
+    if email:
+        try:
+            user = get_user_by_email(email)
+            if not user:
+                user = get_or_create_google_user(
+                    email=email,
+                    google_id=f"gid_{email}",
+                    name=session.get("user_name") or email.split("@")[0].title(),
+                    avatar_url=session.get("user_avatar", ""),
+                )
+        except Exception:
+            logger.exception("Failed to resolve session user by email")
+            return None
+        if user and user.get("id"):
+            if session.get("user_id") != user["id"]:
+                session["user_id"] = user["id"]
+                session.modified = True
+            return user["id"]
+        return None
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    try:
+        user = get_user_by_id(user_id)
+    except Exception:
+        return None
+    return user["id"] if user else None
+
 def _new_oauth_state(key: str) -> str:
     state = _secrets.token_urlsafe(24)
     session[key] = state
@@ -513,17 +554,19 @@ def auth_me():
         return jsonify({"logged_in": False, "user": None})
     
     user = None
-    if user_id:
-        user = get_user_by_id(user_id)
-    if not user and user_email:
+    if user_email:
+        # Email is the stable identity across ephemeral instances; a
+        # numeric id from another instance may belong to someone else.
         user = get_user_by_email(user_email)
+    if not user and user_id and not user_email:
+        user = get_user_by_id(user_id)
     
     # In ephemeral SQLite serverless instances, restore user record from verified signed session
     if not user and user_email:
         try:
             user = get_or_create_google_user(
                 email=user_email,
-                google_id=user_id or f"gid_{user_email}",
+                google_id=f"gid_{user_email}",
                 name=session.get("user_name", user_email.split("@")[0].title()),
                 avatar_url=session.get("user_avatar", "")
             )
@@ -866,7 +909,7 @@ def scan_forwarded_webhook():
     if not (parsed.sender_address or parsed.subject):
         return jsonify({"error": "Payload did not contain a readable email (missing From/Subject)."}), 400
     parsed.input_type = "forwarded_scan"
-    user_id = session.get("user_id")
+    user_id = _resolve_session_user_id()
     result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
                            preferences=_scan_preferences())
     return jsonify({
@@ -908,9 +951,10 @@ def scan_direct():
         attachments_names=attachments
     )
     
-    user_id = session.get("user_id")
+    user_id = _resolve_session_user_id()
     result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
                            preferences=_scan_preferences())
+    result["history_persisted"] = bool(user_id and result.get("scan_id"))
     return jsonify(result)
 
 @app.route("/api/scan/eml", methods=["POST"])
@@ -938,9 +982,10 @@ def scan_eml():
     if not (parsed.sender_address or parsed.subject):
         return jsonify({"error": "That file does not contain a readable email (missing From/Subject)."}), 400
 
-    user_id = session.get("user_id")
+    user_id = _resolve_session_user_id()
     result = run_full_scan(parsed, user_id=user_id, save_to_db=bool(user_id),
                            preferences=_scan_preferences())
+    result["history_persisted"] = bool(user_id and result.get("scan_id"))
     return jsonify(result)
 
 # ----------------- Live Inbox, Campaigns & Auto-Quarantine -----------------
@@ -1371,7 +1416,7 @@ def disconnect_inbox():
 
 @app.route("/api/inbox/scan/<msg_id>", methods=["POST"])
 def scan_inbox_item(msg_id):
-    user_id = session.get("user_id")
+    user_id = _resolve_session_user_id()
     if not user_id and not msg_id.startswith("msg_"):
         return jsonify({"error": "Sign in to scan mailbox messages."}), 401
     parsed = get_live_email_parsed(msg_id, user_id=user_id)
@@ -1431,7 +1476,7 @@ def quarantine_campaign():
 @app.route("/api/history", methods=["GET"])
 def history():
     limit = max(1, min(200, request.args.get("limit", 50, type=int) or 50))
-    user_id = session.get("user_id")
+    user_id = _resolve_session_user_id()
     if not user_id:
         return jsonify({"history": []})
     # One unified log: manual scans + inbox deep scans, de-duplicated,
@@ -1441,7 +1486,7 @@ def history():
 
 @app.route("/api/history/clear", methods=["POST"])
 def clear_history():
-    user_id = session.get("user_id")
+    user_id = _resolve_session_user_id()
     if not user_id:
         return jsonify({"error": "Sign in to clear your scan history."}), 401
     clear_scan_history(user_id=user_id)
@@ -1453,7 +1498,7 @@ def history_detail(scan_id):
         scan_id = int(scan_id)
     except (TypeError, ValueError):
         return jsonify({"error": "Scan record not found."}), 404
-    user_id = session.get("user_id")
+    user_id = _resolve_session_user_id()
     if not user_id:
         return jsonify({"error": "Sign in to view scan history."}), 401
     if scan_id < 0:
@@ -1607,7 +1652,7 @@ def get_stats():
     conn = get_db_connection()
     is_pg = hasattr(conn, "cursor_factory")
     cursor = conn.cursor()
-    user_id = session.get("user_id")
+    user_id = _resolve_session_user_id()
 
     def parse_cnt(c):
         row = c.fetchone()

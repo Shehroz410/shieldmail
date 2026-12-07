@@ -5,6 +5,9 @@ Run: python -m unittest test_regressions -v
 """
 import glob
 import json
+import shutil
+import subprocess
+from pathlib import Path
 import socket
 import unittest
 import uuid
@@ -634,6 +637,17 @@ class Round3RegressionTests(unittest.TestCase):
     def setUpClass(cls):
         database.init_db()
 
+    def make_user(self):
+        return database.create_user(
+            email=f"regression-{uuid.uuid4().hex}@example.test", auth_provider="test")
+
+    def drop_user(self, user_id):
+        database.clear_scan_history(user_id=user_id)
+        database.execute_sql("DELETE FROM trusted_senders WHERE user_id = ?", (user_id,))
+        database.execute_sql("DELETE FROM mailbox_messages WHERE user_id = ?", (user_id,))
+        database.execute_sql("DELETE FROM user_mailboxes WHERE user_id = ?", (user_id,))
+        database.execute_sql("DELETE FROM users WHERE id = ?", (user_id,))
+
     def test_short_brand_substring_is_not_typosquat(self):
         """'ubl' inside double/public/trouble must not flag UBL impersonation."""
         from scanner.header_rules import check_lookalike_domain
@@ -760,6 +774,179 @@ class Round3RegressionTests(unittest.TestCase):
                 "DELETE FROM user_mailboxes WHERE user_id = ?", (user["id"],))
             database.execute_sql(
                 "DELETE FROM users WHERE id = ?", (user["id"],))
+
+
+    # Round 4: manual scans must survive ephemeral serverless instances.
+    def test_manual_scan_uid_and_counters_immediate(self):
+        email = f"r4-{uuid.uuid4().hex[:8]}@example.test"
+        client = app.test_client()
+        self.assertEqual(client.post(
+            "/api/auth/register",
+            json={"email": email, "password": "secret123"}).status_code, 200)
+        user = database.get_user_by_email(email)
+        try:
+            with mocked_network():
+                res = client.post("/api/scan/direct", json={
+                    "sender": "Giveaway <giveaway@crypto-double.example>",
+                    "subject": "Double your Bitcoin",
+                    "body": "Send 1 BTC and we will send back 2 BTC. "
+                            "Guaranteed profit, act now!"})
+            self.assertEqual(res.status_code, 200)
+            result = res.get_json()
+            self.assertTrue(result["scan_uid"])
+            self.assertTrue(result["scan_date"])
+            self.assertTrue(result["history_persisted"])
+            # Counters queried immediately after the scan (the live bug
+            # left them at 0 while the audit table showed the scan).
+            stats = client.get("/api/stats").get_json()
+            self.assertEqual(stats["total_scans"], 1, stats)
+            self.assertEqual(
+                stats["phishing_count"] + stats["suspicious_count"], 1, stats)
+            history = client.get("/api/history").get_json()["history"]
+            self.assertEqual(len(history), 1, history)
+            self.assertEqual(history[0]["scan_uid"], result["scan_uid"])
+            self.assertEqual(history[0]["id"], result["scan_id"])
+        finally:
+            self.drop_user(user["id"])
+
+    def test_stale_session_user_id_resolved_by_email(self):
+        """A session cookie from another ephemeral instance may carry a
+        numeric user_id that is missing here or belongs to someone else.
+        Scan/history/stats must scope by the signed session email."""
+        email = f"r4-scope-{uuid.uuid4().hex[:8]}@example.test"
+        other = self.make_user()
+        client = app.test_client()
+        self.assertEqual(client.post(
+            "/api/auth/register",
+            json={"email": email, "password": "secret123"}).status_code, 200)
+        user = database.get_user_by_email(email)
+        try:
+            # Simulate landing on an instance where this account has a
+            # different numeric id: session still carries the other
+            # user's id, but the email identifies the real account.
+            with client.session_transaction() as sess:
+                sess["user_id"] = other["id"]
+                sess["user_email"] = email
+            with mocked_network():
+                res = client.post("/api/scan/direct", json={
+                    "sender": "Ahmed <ahmed@company.example>",
+                    "subject": "Meeting", "body": "See you tomorrow."})
+            self.assertEqual(res.status_code, 200)
+            self.assertTrue(res.get_json()["history_persisted"])
+            history = client.get("/api/history").get_json()["history"]
+            self.assertEqual([h["subject"] for h in history], ["Meeting"])
+            self.assertEqual(client.get("/api/stats").get_json()["total_scans"], 1)
+            self.assertEqual(
+                client.get("/api/auth/me").get_json()["user"]["id"], user["id"])
+            # Nothing leaked into the other user's scope.
+            self.assertEqual(database.get_unified_scan_history(other["id"]), [])
+        finally:
+            self.drop_user(user["id"])
+            self.drop_user(other["id"])
+
+    def test_local_manual_scan_merge_survives_ephemeral_db(self):
+        """Pure merge logic (node): local metadata copy survives a fresh
+        server DB, de-duplicates against a durable server row by
+        scan_uid, counters never sit at 0, and no body is stored."""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+        result = {
+            "scan_id": 7,
+            "scan_uid": "uid-crypto-1",
+            "scan_date": "2026-12-07T16:50:00Z",
+            "sender": "Giveaway <giveaway@crypto-double.example>",
+            "subject": "Double your Bitcoin",
+            "final_risk_score": 75,
+            "verdict": "High Risk / Phishing",
+            "action": "Flagged high risk (not moved — read-only mailbox)",
+            "input_type": "direct_input",
+            "technical_score": 40, "link_score": 0, "ai_score": 85,
+            "ai_summary": "Crypto doubling scam.",
+            "indicators": [{
+                "rule_id": "RULE-CRYPTO-SCAM-21", "type": "Crypto Scam",
+                "severity": "Critical", "weight": 45,
+                "description": "Crypto giveaway / doubling scam"}],
+            "body": "SECRET BODY MUST NOT BE STORED",
+            "safe_preview": "SECRET PREVIEW MUST NOT BE STORED",
+        }
+        script = r"""
+const assert = require('assert');
+const store = require(process.argv[1]);
+const result = JSON.parse(process.argv[2]);
+const user = { email: 'Owner@Example.test', id: 3 };
+const data = {};
+const storage = {
+  getItem: k => (k in data ? data[k] : null),
+  setItem: (k, v) => { data[k] = String(v); },
+  removeItem: k => { delete data[k]; }
+};
+const record = store.rememberResult(storage, result, user);
+assert(record && record.scan_uid === 'uid-crypto-1');
+const stored = Object.values(data).join('');
+assert(!stored.includes('SECRET BODY'), 'body stored locally');
+assert(!stored.includes('SECRET PREVIEW'), 'preview stored locally');
+// Owner-scoped: another user on the same browser sees nothing.
+assert.deepStrictEqual(store.loadRecords(storage, { email: 'other@example.test' }), []);
+const local = store.loadRecords(storage, user);
+assert.strictEqual(local.length, 1);
+
+const inbox = [0, 1, 2].map(i => ({
+  id: -(i + 1), sender: 'NayaPay <service@nayapay.com>',
+  subject: 'Transaction Notification ' + i, final_risk_score: 0,
+  verdict: 'Safe', input_type: 'mailbox_sync',
+  scan_date: '2026-12-07T16:4' + i + ':00Z', source: 'mailbox'
+}));
+// Ephemeral instance after reload: server lost the manual row, inbox
+// deep scans re-derived from sync. Merged Log/counters keep all 4.
+const mergedEphemeral = store.mergeRecords(inbox, local);
+assert.strictEqual(mergedEphemeral.length, 4);
+assert.deepStrictEqual(store.countsFromRecords(mergedEphemeral),
+  { total: 4, phishing: 1, suspicious: 0, safe: 3 });
+// Counters from an empty/stale stats instance must not hide the Log.
+assert.deepStrictEqual(
+  store.mergeCounts({ total: 0, phishing: 0, suspicious: 0, safe: 0 }, mergedEphemeral),
+  { total: 4, phishing: 1, suspicious: 0, safe: 3 });
+// Durable DB: server row with same scan_uid de-duplicates (not 5).
+const durableRow = Object.assign({}, record, {
+  id: 7, source: 'scan', indicators: undefined
+});
+const mergedDurable = store.mergeRecords(inbox.concat([durableRow]), local);
+assert.strictEqual(mergedDurable.length, 4);
+assert.strictEqual(store.countsFromRecords(mergedDurable).total, 4);
+// Larger durable server totals are preserved (history list is capped).
+assert.strictEqual(store.mergeCounts(
+  { total: 500, phishing: 10, suspicious: 5, safe: 485 }, mergedDurable).total, 500);
+// Daily activity includes the local-only manual scan.
+const daily = store.mergeDailyActivity(
+  { labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+    safe: [0,0,0,0,0,0,3], blocked: [0,0,0,0,0,0,0], flagged: [0,0,0,0,0,0,0] },
+  mergedEphemeral, 'weekly', '2026-12-07T17:00:00Z');
+assert.strictEqual(daily.blocked[daily.blocked.length - 1], 1);
+assert.strictEqual(daily.safe[daily.safe.length - 1], 3);
+// Clear removes the fallback copy.
+store.clearRecords(storage, user);
+assert.deepStrictEqual(store.loadRecords(storage, user), []);
+console.log('manual-scan-store ok');
+"""
+        store_path = str(Path(__file__).with_name("static") / "js" / "manual-scan-store.js")
+        proc = subprocess.run(
+            [node, "-e", script, store_path, json.dumps(result)],
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("manual-scan-store ok", proc.stdout)
+
+    def test_frontend_manual_scan_wiring(self):
+        root = Path(__file__).parent
+        index = (root / "index.html").read_text()
+        template = (root / "templates" / "index.html").read_text()
+        self.assertEqual(index, template)
+        self.assertIn('/static/js/manual-scan-store.js', index)
+        # Both manual entry points persist locally and refresh counters.
+        self.assertGreaterEqual(index.count("rememberManualScan("), 3)
+        self.assertGreaterEqual(index.count("refreshHistoryAndStats()"), 4)
+        self.assertIn("store.clearRecords(localStorage, state.user)", index)
+        self.assertIn("applyMergedHistory([])", index)
 
     def test_guest_manual_scan_creates_no_orphan_rows(self):
         before = database.execute_sql(

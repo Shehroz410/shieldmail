@@ -4,6 +4,8 @@ from scanner.ai_analyzer import analyze_with_gemini
 from scanner.content_rules import analyze_content
 from scanner.sanitization import create_safe_preview
 from database import save_scan_result
+import uuid as _uuid
+from datetime import datetime as _datetime, timezone as _timezone
 
 def calculate_verdict(final_score: float) -> tuple[str, str, str]:
     """
@@ -319,6 +321,13 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
     else:
         action = "Allowed"
 
+    # Stable identity for this scan across ephemeral serverless instances:
+    # numeric DB ids collide between instances, scan_uid does not. The
+    # browser keeps a metadata-only copy keyed by this uid and de-duplicates
+    # against the server row when the database is durable.
+    scan_uid = str(_uuid.uuid4())
+    scan_date = _datetime.now(_timezone.utc).isoformat().replace("+00:00", "Z")
+
     # Save to Database (Zero Body Storage - only metadata!)
     scan_id = None
     if save_to_db:
@@ -336,7 +345,8 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
             user_id=user_id,
             ai_summary=ai_results.get("summary_verdict"),
             ai_analysis=ai_results,
-            action=action
+            action=action,
+            scan_uid=scan_uid
         )
 
     _sender_display = (
@@ -345,6 +355,10 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
         else (parsed_email.sender_address or parsed_email.sender_display_name or "Unknown Sender"))
     return {
         "scan_id": scan_id,
+        "scan_uid": scan_uid,
+        "scan_date": scan_date,
+        "input_type": parsed_email.input_type,
+        "threat_count": len(all_indicators),
         "sender": _sender_display,
         "subject": parsed_email.subject or "(No Subject)",
         "final_risk_score": final_risk_score,

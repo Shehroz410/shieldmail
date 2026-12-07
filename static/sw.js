@@ -1,9 +1,10 @@
 // ShieldMail AI - Service Worker for PWA Offline Shell & Fast Caching
-const CACHE_NAME = 'shieldmail-cache-v2';
+const CACHE_NAME = 'shieldmail-cache-v3';
 const STATIC_ASSETS = [
   '/',
   '/static/css/style.css',
   '/static/js/app.js',
+  '/static/js/manual-scan-store.js',
   '/manifest.json'
 ];
 

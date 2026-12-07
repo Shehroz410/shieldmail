@@ -867,6 +867,7 @@
 
   <div id="toast" class="hidden fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-xl fade-up"></div>
 
+  <script src="/static/js/manual-scan-store.js"></script>
   <script>
     const VIEW_TITLES = {
       dashboard: 'Dashboard',
@@ -1016,7 +1017,9 @@
       authConfig: null,       // Live from /api/auth/config
       lastResult: null,       // Live from backend scan
       inbox: [],              // Live from /api/inbox
-      history: [],            // Live from /api/history
+      history: [],            // Merged: /api/history + local manual-scan fallback
+      serverHistory: [],      // Raw rows from /api/history
+      serverStats: null,      // Raw counters from /api/stats
       blacklist: [],          // Live from /api/domains
       allowlist: [],          // Live from /api/allowlist
       stats: { total_scans: 0, phishing_count: 0, suspicious_count: 0, safe_count: 0 },
@@ -1038,6 +1041,129 @@
       if (_cachedUser && _cachedUser.email) state.user = _cachedUser;
       if (_cachedMailbox && _cachedMailbox.email) state.mailbox = _cachedMailbox;
     } catch (e) {}
+
+
+    // -------------------------------------------------------------
+    // MANUAL-SCAN PERSISTENCE FALLBACK
+    // Serverless instances may have ephemeral SQLite: a manual scan can
+    // be written on one instance and absent after reload, while inbox
+    // deep scans re-derive from Gmail sync. Signed-in manual scans keep
+    // a metadata-only copy in localStorage (no body) and merge it with
+    // server history, de-duplicated by scan_uid when the DB is durable.
+    // -------------------------------------------------------------
+    function manualScanStore() {
+      return window.ShieldMailManualScans || null;
+    }
+
+    function localManualRecords() {
+      const store = manualScanStore();
+      if (!store || !state.user) return [];
+      try { return store.loadRecords(localStorage, state.user); } catch (e) { return []; }
+    }
+
+    function mergedHistoryRows(serverRows) {
+      const store = manualScanStore();
+      if (!store || !state.user) return Array.isArray(serverRows) ? serverRows : [];
+      return store.mergeRecords(serverRows || [], localManualRecords());
+    }
+
+    function applyMergedHistory(serverRows) {
+      state.serverHistory = Array.isArray(serverRows) ? serverRows : [];
+      state.history = mergedHistoryRows(state.serverHistory);
+      renderHistory();
+      renderDashboardWidgets();
+      refreshCountersFromMerged();
+    }
+
+    function refreshCountersFromMerged() {
+      const store = manualScanStore();
+      const server = state.serverStats || {};
+      let counts;
+      if (!state.user) {
+        counts = { total: 0, phishing: 0, suspicious: 0, safe: 0 };
+      } else if (store) {
+        counts = store.mergeCounts({
+          total: server.total_scans || 0,
+          phishing: server.phishing_count || 0,
+          suspicious: server.suspicious_count || 0,
+          safe: server.safe_count || 0
+        }, state.history || []);
+      } else {
+        counts = {
+          total: server.total_scans || 0,
+          phishing: server.phishing_count || 0,
+          suspicious: server.suspicious_count || 0,
+          safe: server.safe_count || 0
+        };
+      }
+
+      let topIndicators = server.top_indicators || [];
+      if (!topIndicators.length && state.history && state.history.length) {
+        const byType = {};
+        state.history.forEach(row => {
+          (row.indicators || []).forEach(ind => {
+            const type = ind.type || ind.indicator_type;
+            if (type) byType[type] = (byType[type] || 0) + 1;
+          });
+        });
+        topIndicators = Object.keys(byType)
+          .map(type => ({ indicator_type: type, cnt: byType[type] }))
+          .sort((a, b) => b.cnt - a.cnt)
+          .slice(0, 5);
+      }
+
+      state.stats = Object.assign({}, server, {
+        total_scans: counts.total,
+        phishing_count: counts.phishing,
+        suspicious_count: counts.suspicious,
+        safe_count: counts.safe,
+        top_indicators: topIndicators
+      });
+
+      const setText = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value;
+      };
+      setText('stat-total', counts.total);
+      setText('stat-blocked', counts.phishing);
+      setText('stat-suspicious', counts.suspicious);
+      setText('stat-safe', counts.safe);
+      setText('donut-scanned', `${counts.total}`);
+      setText('donut-safe', `${counts.safe}`);
+      setText('donut-stopped', `${counts.phishing}`);
+      const pct = counts.total > 0 ? Math.round((counts.phishing / counts.total) * 100) : 0;
+      setText('donut-pct', `${pct}%`);
+
+      if (overviewChart && store) {
+        const daily = store.mergeDailyActivity(
+          server.daily_activity, state.history || [], state.activeRange);
+        overviewChart.data.labels = daily.labels;
+        overviewChart.data.datasets[0].data = daily.safe;
+        overviewChart.data.datasets[1].data = daily.blocked;
+        overviewChart.update();
+      }
+      updateRateDonut(counts.safe, counts.suspicious, counts.phishing);
+      renderDashboardWidgets();
+    }
+
+    function rememberManualScan(result) {
+      const store = manualScanStore();
+      if (!store || !state.user || !result || result.history_persisted === false) return null;
+      let record = null;
+      try { record = store.rememberResult(localStorage, result, state.user); } catch (e) {}
+      // Show it in Log/counters immediately, even if the following
+      // history/stats requests land on a different serverless instance.
+      applyMergedHistory(state.serverHistory || []);
+      return record;
+    }
+
+    async function refreshHistoryAndStats() {
+      await Promise.allSettled([loadHistory(), loadStats()]);
+      // Whichever request finished last, counters must reflect the
+      // merged Log the user can see — never a stale 0 from another
+      // ephemeral instance.
+      refreshCountersFromMerged();
+    }
 
     let overviewChart = null;
     let rateDonutChart = null;
@@ -1105,14 +1231,25 @@
         const res = await fetch("/api/auth/me?_t=" + Date.now(), { cache: "no-store" });
         const data = await res.json();
         if (data.logged_in && data.user) {
+          const previousEmail = state.user && state.user.email;
           state.user = data.user;
           try { localStorage.setItem('shieldmail_user', JSON.stringify(data.user)); } catch (e) {}
+          if (previousEmail && previousEmail.toLowerCase() !== String(data.user.email || '').toLowerCase()) {
+            state.serverHistory = [];
+            state.serverStats = null;
+          }
+          applyMergedHistory(state.serverHistory || []);
         } else {
           state.user = null;
           state.mailbox = null;
           state.inbox = [];
+          state.serverHistory = [];
+          state.serverStats = null;
+          state.history = [];
           try { localStorage.removeItem('shieldmail_user'); } catch (e) {}
           try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
+          renderHistory();
+          refreshCountersFromMerged();
         }
       } catch (e) {
         // Network hiccup: keep cached identity instead of flashing Guest.
@@ -1209,9 +1346,14 @@
         state.user = null;
         state.mailbox = null;
         state.inbox = [];
+        state.serverHistory = [];
+        state.serverStats = null;
+        state.history = [];
         try { localStorage.removeItem('shieldmail_user'); } catch (e) {}
         try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
         updateAuthUI();
+        renderHistory();
+        refreshCountersFromMerged();
         showToast("Signed out successfully.");
         loadInbox();
         loadHistory();
@@ -1397,34 +1539,16 @@
 
     async function loadStats() {
       try {
-        const res = await fetch(`/api/stats?range=${encodeURIComponent(state.activeRange)}`);
+        const res = await fetch(`/api/stats?range=${encodeURIComponent(state.activeRange)}&_t=${Date.now()}`, { cache: "no-store" });
         const d = await res.json();
-        state.stats = d;
-
-        document.getElementById('stat-total').textContent = d.total_scans || 0;
-        document.getElementById('stat-blocked').textContent = d.phishing_count || 0;
-        document.getElementById('stat-suspicious').textContent = d.suspicious_count || 0;
-        document.getElementById('stat-safe').textContent = d.safe_count || 0;
-        document.getElementById('donut-scanned').textContent = `${d.total_scans || 0}`;
-        document.getElementById('donut-safe').textContent = `${d.safe_count || 0}`;
-        document.getElementById('donut-stopped').textContent = `${d.phishing_count || 0}`;
-
-        const pct = d.total_scans > 0 ? Math.round(((d.phishing_count || 0) / d.total_scans) * 100) : 0;
-        document.getElementById('donut-pct').textContent = `${pct}%`;
-
-        // Update Overview Dual-Line Spline Chart
-        if (overviewChart && d.daily_activity) {
-          overviewChart.data.labels = d.daily_activity.labels;
-          overviewChart.data.datasets[0].data = d.daily_activity.safe;
-          overviewChart.data.datasets[1].data = d.daily_activity.blocked;
-          overviewChart.update();
-        }
-
-        // Update Donut dynamically
-        updateRateDonut(d.safe_count || 0, d.suspicious_count || 0, d.phishing_count || 0);
-
-        renderDashboardWidgets();
-      } catch (e) {}
+        if (!res.ok) throw new Error(d.error || `Stats failed with status ${res.status}`);
+        state.serverStats = d;
+        // Counters are merged with the visible Log (incl. local manual
+        // scans) so an ephemeral instance returning 0 cannot hide them.
+        refreshCountersFromMerged();
+      } catch (e) {
+        refreshCountersFromMerged();
+      }
     }
 
     function renderDashboardWidgets() {
@@ -1440,13 +1564,13 @@
             ? 'text-rose-600 dark:text-rose-400'
             : (risk >= 31 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400');
           return `
-            <tr onclick="inspectHistoryItem(${m.id})" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
+            <tr onclick="inspectHistoryItem(${JSON.stringify(String(m.id))})" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
               <td class="py-3 pr-3 font-medium text-slate-900 dark:text-white max-w-[170px] truncate font-mono">${escapeHtml(m.sender)}</td>
               <td class="py-3 pr-3 text-slate-600 dark:text-slate-300 max-w-[200px] truncate">${escapeHtml(m.subject)}</td>
               <td class="py-3 pr-3 font-mono font-bold whitespace-nowrap ${riskColor}">${risk}%</td>
               <td class="py-3 pr-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${riskColor} bg-slate-100 dark:bg-slate-800">${escapeHtml(m.verdict || 'Scanned')}</span></td>
               <td class="py-3 text-right">
-                <button onclick="inspectHistoryItem(${m.id})" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 hover:text-white text-[11px] font-semibold transition">Inspect</button>
+                <button onclick="inspectHistoryItem(${JSON.stringify(String(m.id))})" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 hover:text-white text-[11px] font-semibold transition">Inspect</button>
               </td>
             </tr>`;
         }).join('');
@@ -1552,11 +1676,11 @@
 
         document.getElementById('result-scanning').classList.add('hidden');
         document.getElementById('result-active').classList.remove('hidden');
+        rememberManualScan(backendRes);
         renderResult(backendRes);
         showToast(`Scan complete: ${backendRes.verdict} (${Math.round(backendRes.final_risk_score)}% risk)`);
 
-        loadStats();
-        loadHistory();
+        await refreshHistoryAndStats();
       } catch (err) {
         document.getElementById('result-scanning').classList.add('hidden');
         document.getElementById('result-idle').classList.remove('hidden');
@@ -1621,7 +1745,6 @@
         const isBlocked = res.verdict === 'High Risk / Phishing' || (res.final_risk_score >= 70);
         updateRateDonut(curSafe + (isSafe ? 1 : 0), curSusp + (!isSafe && !isBlocked ? 1 : 0), curBlocked + (isBlocked ? 1 : 0));
       }
-      loadStats();
     }
 
     function renderSubtab(tab) {
@@ -1868,14 +1991,14 @@
     // -------------------------------------------------------------
     async function loadHistory() {
       try {
-        const res = await fetch("/api/history");
+        const res = await fetch(`/api/history?limit=200&_t=${Date.now()}`, { cache: "no-store" });
         const data = await res.json();
-        state.history = data.history || [];
-        renderHistory();
-        renderDashboardWidgets();
+        if (!res.ok) throw new Error(data.error || `History failed with status ${res.status}`);
+        applyMergedHistory(data.history || []);
       } catch (e) {
-        state.history = [];
-        renderHistory();
+        // Keep local manual scans visible even if this request landed
+        // on an instance without the server-side rows.
+        applyMergedHistory(state.serverHistory || []);
       }
     }
 
@@ -1912,6 +2035,24 @@
     }
 
     async function inspectHistoryItem(id) {
+      const local = (state.history || []).find(h => String(h.id) === String(id));
+      if (local && local.source === 'manual_local') {
+        document.getElementById('inp-sender').value = local.sender || '';
+        document.getElementById('inp-replyto').value = '';
+        document.getElementById('inp-subject').value = local.subject || '';
+        document.getElementById('inp-body').value = '';
+        switchView('scanner');
+        renderResult(Object.assign({}, local, {
+          scan_id: local.server_scan_id,
+          indicators: local.indicators || [],
+          scores: {
+            technical: local.technical_score || 0,
+            link_attachment: local.link_score || 0,
+            ai_intent: local.ai_score || 0
+          }
+        }));
+        return;
+      }
       try {
         const res = await fetch(`/api/history/${id}`);
         const d = await res.json();
@@ -2194,8 +2335,7 @@
         }
         switchView('scanner');
         renderResult(d);
-        loadStats();
-        loadHistory();
+        await refreshHistoryAndStats();
       } catch (err) {
         showToast("Failed to scan mailbox item.");
       }
@@ -2501,9 +2641,9 @@
           const res = await fetch("/api/scan/eml", { method: "POST", body: formData });
           const result = await res.json();
           if (res.ok) {
+            rememberManualScan(result);
             renderResult(result);
-            loadStats();
-            loadHistory();
+            await refreshHistoryAndStats();
             showToast(`EML scanned: ${result.verdict}`);
           } else {
             showToast(`EML scan failed: ${result.error}`);
@@ -2686,10 +2826,17 @@
             await fetch("/api/history/clear", { method: "POST" });
             const cm = document.getElementById('confirm-modal');
             if (cm) cm.classList.add('hidden');
+            const store = manualScanStore();
+            if (store && state.user) {
+              try { store.clearRecords(localStorage, state.user); } catch (e) {}
+            }
+            state.serverHistory = [];
+            state.serverStats = null;
             state.history = [];
             renderHistory();
+            refreshCountersFromMerged();
             showToast("Scan audit log reset successfully.");
-            loadStats();
+            await refreshHistoryAndStats();
           } catch (e) {
             showToast("Error clearing history.");
           }
@@ -2752,6 +2899,9 @@
         window.history.replaceState({}, document.title, window.location.pathname + '#inbox');
       }
 
+      // Show locally persisted manual scans immediately on reload, before
+      // any server request can land on an instance without those rows.
+      applyMergedHistory([]);
       loadAuth();
       loadAuthConfig();
       loadStats();
