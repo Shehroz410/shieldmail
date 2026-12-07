@@ -451,6 +451,7 @@ def analyze_headers(parsed_email, user_id=None, enable_homoglyph_check: bool = T
         "is_allowlisted": is_allowlisted,
         "allowlist_entry": (allowlist_match or {}).get("entry") if is_allowlisted else None,
         "auth_failed": auth_failed,
+        "auth_fail_count": sum(1 for s in (spf_status, dkim_status, dmarc_status) if s == "FAIL"),
         "spf_status": spf_status,
         "dkim_status": dkim_status,
         "dmarc_status": dmarc_status,

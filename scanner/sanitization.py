@@ -37,7 +37,10 @@ def sanitize_email_html(html_content: str) -> str:
     soup = BeautifulSoup(html_content, "html.parser")
 
     # 1. Remove dangerous script and executable tags
-    for tag in soup.find_all(["script", "iframe", "object", "embed", "applet", "form", "base", "link"]):
+    for tag in soup.find_all(["script", "iframe", "object", "embed", "applet", "form",
+                              "base", "link", "style", "svg", "math", "video", "audio",
+                              "source", "track", "button", "input", "select", "textarea",
+                              "meta", "title", "frame", "frameset", "noscript", "template"]):
         tag.decompose()
 
     # 2. Remove tracking pixels (1x1 or hidden images)
@@ -50,19 +53,24 @@ def sanitize_email_html(html_content: str) -> str:
         else:
             # Replace img src with safe placeholder or disable auto-fetching to prevent tracking beacons
             img_src = img.get("src", "")
-            if img_src.startswith("http://") or img_src.startswith("https://"):
+            if img_src:
                 img["data-original-src"] = defang_url(img_src)
                 img["src"] = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='24'><rect width='100%' height='100%' fill='%231f2937'/><text x='50%' y='65%' font-size='10' fill='%239ca3af' text-anchor='middle'>[Image Blocked]</text></svg>"
                 img["title"] = f"External image blocked for tracking protection ({defang_url(img_src)})"
 
     # 3. Remove all inline event handlers (on*)
     for tag in soup.find_all(True):
-        attrs_to_remove = [attr for attr in tag.attrs if attr.lower().startswith("on") or attr.lower().startswith("javascript:")]
+        attrs_to_remove = [attr for attr in tag.attrs
+                           if attr.lower().startswith("on")
+                           or attr.lower() in ("srcset", "background", "poster", "data",
+                                               "action", "formaction", "xlink:href", "style",
+                                               "ping", "dynsrc", "lowsrc")]
         for attr in attrs_to_remove:
             del tag[attr]
         
         # Check href attribute for javascript:
-        if tag.has_attr("href") and tag["href"].lower().startswith("javascript:"):
+        if tag.has_attr("href") and tag["href"].strip().lower().split(":")[0] in (
+                "javascript", "data", "vbscript", "file"):
             del tag["href"]
 
     # 4. Convert all hyperlinks to non-clickable defanged elements

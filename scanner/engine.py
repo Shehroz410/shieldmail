@@ -203,6 +203,8 @@ def run_full_scan(parsed_email, user_id=None, save_to_db=True, preferences: dict
         override_categories.append("Crypto giveaway/doubling scam")
     if content_results.get("gift_card_codes_detected"):
         override_categories.append("Gift card code request")
+    if header_results.get("dmarc_status") == "FAIL" or header_results.get("auth_fail_count", 0) >= 2:
+        override_categories.append("Email authentication failure (SPF/DKIM/DMARC)")
     override_applied = bool(override_categories)
     override_reasons = list(override_categories)
     override_floor = 0.0
