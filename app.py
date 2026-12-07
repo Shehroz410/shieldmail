@@ -10,7 +10,7 @@ from collections import defaultdict
 from flask import Flask, render_template, request, jsonify, send_from_directory, session, redirect
 from config import Config, BASE_DIR
 from database import (
-    init_db, get_scan_history, get_scan_details, clear_scan_history,
+    init_db, get_scan_details, clear_scan_history,
     get_reported_domains, get_global_threat_feed, get_user_personal_blacklist,
     add_reported_domain, delete_reported_domain,
     get_db_connection, create_user, get_user_by_email, get_user_by_id,
@@ -20,7 +20,8 @@ from database import (
     upsert_mailbox_messages, get_mailbox_messages, get_unscanned_mailbox_message_ids,
     update_mailbox_message_risk, flag_mailbox_messages,
     get_user_allowlist, add_allowlist_entry, delete_allowlist_entry,
-    get_mailbox_scan_log, get_mailbox_scan_counts,
+    get_mailbox_scan_log, get_unified_scan_history,
+    scan_category,
     clear_user_mailbox_messages
 )
 from scanner.parser import parse_direct_input, parse_eml_bytes
@@ -1433,11 +1434,9 @@ def history():
     user_id = session.get("user_id")
     if not user_id:
         return jsonify({"history": []})
-    items = get_scan_history(limit=limit, user_id=user_id)
-    if not items:
-        # Inbox deep scans happened but scan_history is empty (ephemeral
-        # serverless DB): surface the mailbox scan log instead of "no records".
-        items = get_mailbox_scan_log(user_id, limit=limit)
+    # One unified log: manual scans + inbox deep scans, de-duplicated,
+    # so the Log and the dashboard counters always agree.
+    items = get_unified_scan_history(user_id, limit=limit)
     return jsonify({"history": items})
 
 @app.route("/api/history/clear", methods=["POST"])
@@ -1610,10 +1609,6 @@ def get_stats():
     cursor = conn.cursor()
     user_id = session.get("user_id")
 
-    phish_val = 'High Risk / Phishing'
-    susp_val = 'Suspicious / Warning'
-    safe_val = 'Safe'
-
     def parse_cnt(c):
         row = c.fetchone()
         if not row:
@@ -1622,22 +1617,20 @@ def get_stats():
             return row.get("count", next(iter(row.values()), 0))
         return row[0]
 
-    if user_id:
-        q_cnt = "SELECT COUNT(*) FROM scan_history WHERE user_id = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE user_id = %s"
-        cursor.execute(q_cnt, (user_id,))
-        total_scans = parse_cnt(cursor)
-
-        q_p = "SELECT COUNT(*) FROM scan_history WHERE user_id = ? AND verdict = ?" if not is_pg else "SELECT COUNT(*) FROM scan_history WHERE user_id = %s AND verdict = %s"
-        cursor.execute(q_p, (user_id, phish_val))
-        phishing_count = parse_cnt(cursor)
-
-        cursor.execute(q_p, (user_id, susp_val))
-        suspicious_count = parse_cnt(cursor)
-
-        cursor.execute(q_p, (user_id, safe_val))
-        safe_count = parse_cnt(cursor)
-    else:
-        total_scans = phishing_count = suspicious_count = safe_count = 0
+    # Counters come from the same unified log as /api/history (manual
+    # scans + inbox deep scans, de-duplicated) so the dashboard numbers
+    # and the audit table can never disagree or double-count.
+    unified_rows = get_unified_scan_history(user_id, limit=None) if user_id else []
+    total_scans = len(unified_rows)
+    phishing_count = suspicious_count = safe_count = 0
+    for row in unified_rows:
+        category = scan_category(row.get("verdict"), row.get("final_risk_score"))
+        if category == "phishing":
+            phishing_count += 1
+        elif category == "suspicious":
+            suspicious_count += 1
+        else:
+            safe_count += 1
 
     if user_id:
         q_domains = "SELECT COUNT(*) FROM reported_domains WHERE is_global = 1 OR user_id = ?" if not is_pg else "SELECT COUNT(*) FROM reported_domains WHERE is_global = 1 OR user_id = %s"
@@ -1676,28 +1669,17 @@ def get_stats():
         daily_labels.append(d.strftime("%a") if range_days == 7 else d.strftime("%b %d"))
         day_stats[d_str] = {"safe": 0, "blocked": 0, "flagged": 0}
 
-    date_filter = (today - timedelta(days=range_days - 1)).strftime("%Y-%m-%d")
-    date_col = "date(scan_date)" if not is_pg else "CAST(scan_date AS DATE)"
-    if user_id:
-        q_act = f"SELECT {date_col} as s_date, verdict, COUNT(*) as cnt FROM scan_history WHERE user_id = ? AND {date_col} >= ? GROUP BY {date_col}, verdict"
-        if is_pg:
-            q_act = q_act.replace("?", "%s")
-        cursor.execute(q_act, (user_id, date_filter))
-        activity_rows = cursor.fetchall()
-    else:
-        activity_rows = []
-
-    for row in activity_rows:
-        s_date = str(row["s_date"])
-        verdict = row["verdict"]
-        cnt = row["cnt"]
+    # Daily activity from the same unified rows as the counters above.
+    for row in unified_rows:
+        s_date = str(row.get("scan_date") or "")[:10]
         if s_date in day_stats:
-            if verdict == safe_val:
-                day_stats[s_date]["safe"] += cnt
-            elif verdict == phish_val:
-                day_stats[s_date]["blocked"] += cnt
-            elif verdict == susp_val:
-                day_stats[s_date]["flagged"] += cnt
+            category = scan_category(row.get("verdict"), row.get("final_risk_score"))
+            if category == "safe":
+                day_stats[s_date]["safe"] += 1
+            elif category == "phishing":
+                day_stats[s_date]["blocked"] += 1
+            else:
+                day_stats[s_date]["flagged"] += 1
 
     for i in range(range_days - 1, -1, -1):
         d = today - timedelta(days=i)
@@ -1708,20 +1690,6 @@ def get_stats():
 
     cursor.close()
     conn.close()
-
-    # Dashboard must reflect inbox deep scans even when scan_history rows
-    # were lost between ephemeral serverless instances.
-    if user_id:
-        mb_counts = get_mailbox_scan_counts(user_id)
-        if mb_counts["total"] > total_scans:
-            total_scans = mb_counts["total"]
-            phishing_count = max(phishing_count, mb_counts["phishing"])
-            suspicious_count = max(suspicious_count, mb_counts["suspicious"])
-            safe_count = max(safe_count, mb_counts["safe"])
-            if daily_safe and not any(daily_safe + daily_blocked + daily_flagged):
-                daily_safe[-1] = safe_count
-                daily_blocked[-1] = phishing_count
-                daily_flagged[-1] = suspicious_count
 
     return jsonify({
         "total_scans": total_scans,

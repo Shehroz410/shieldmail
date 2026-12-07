@@ -231,32 +231,36 @@ class SystemTestSuite(unittest.TestCase):
         self.assertIn("Reconnect Gmail", message)
 
     def test_09_dashboard_activity_uses_daily_verdict_counts(self):
+        # Seed real scan_history rows: /api/stats now reads the unified
+        # log (manual + inbox deep scans) instead of raw SQL counts.
         today = datetime.utcnow().date()
         scan_rows = [
-            (today, "Safe"),
-            (today, "Safe"),
-            (today - timedelta(days=1), "High Risk / Phishing"),
-            (today - timedelta(days=3), "Suspicious / Warning"),
-            (today - timedelta(days=20), "Safe"),
+            (today, "Safe", 0),
+            (today, "Safe", 0),
+            (today - timedelta(days=1), "High Risk / Phishing", 90),
+            (today - timedelta(days=3), "Suspicious / Warning", 50),
+            (today - timedelta(days=20), "Safe", 0),
         ]
-
-        def create_stats_connection():
-            conn = sqlite3.connect(":memory:")
-            conn.row_factory = sqlite3.Row
-            conn.execute("CREATE TABLE scan_history (id INTEGER PRIMARY KEY, user_id INTEGER, scan_date TEXT, verdict TEXT)")
-            conn.execute("CREATE TABLE reported_domains (id INTEGER, is_global INTEGER, user_id INTEGER)")
-            conn.execute("CREATE TABLE threat_indicators (indicator_type TEXT, scan_id INTEGER)")
-            conn.executemany(
-                "INSERT INTO scan_history (id, user_id, scan_date, verdict) VALUES (?, ?, ?, ?)",
-                [(index, 1, f"{scan_date.isoformat()} 12:00:00", verdict) for index, (scan_date, verdict) in enumerate(scan_rows, 1)]
-            )
-            return conn
-
-        with self.client.session_transaction() as sess:
-            sess["user_id"] = 1
-        with patch("app.get_db_connection", side_effect=create_stats_connection):
+        user = database.create_user(
+            email=f"stats09-{uuid.uuid4().hex[:8]}@example.test",
+            auth_provider="test")
+        try:
+            for scan_date, verdict, score in scan_rows:
+                scan_id = database.save_scan_result(
+                    sender="Fixture <fixture@example.test>", subject="Fixture",
+                    risk_score=score, verdict=verdict, input_type="direct",
+                    technical_score=0, link_score=0, ai_score=0,
+                    indicators=[], user_id=user["id"])
+                database.execute_sql(
+                    "UPDATE scan_history SET scan_date = ? WHERE id = ?",
+                    (f"{scan_date.isoformat()} 12:00:00", scan_id))
+            with self.client.session_transaction() as sess:
+                sess["user_id"] = user["id"]
             weekly = self.client.get("/api/stats?range=weekly").get_json()
             monthly = self.client.get("/api/stats?range=monthly").get_json()
+        finally:
+            database.clear_scan_history(user_id=user["id"])
+            database.execute_sql("DELETE FROM users WHERE id = ?", (user["id"],))
 
         self.assertEqual(sum(weekly["daily_activity"]["safe"]), 2)
         self.assertEqual(sum(weekly["daily_activity"]["blocked"]), 1)

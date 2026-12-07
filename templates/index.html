@@ -1440,7 +1440,7 @@
             ? 'text-rose-600 dark:text-rose-400'
             : (risk >= 31 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400');
           return `
-            <tr onclick="inspectHistoryItem(${h.id})" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
+            <tr onclick="inspectHistoryItem(${m.id})" title="View scan explanation" class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer">
               <td class="py-3 pr-3 font-medium text-slate-900 dark:text-white max-w-[170px] truncate font-mono">${escapeHtml(m.sender)}</td>
               <td class="py-3 pr-3 text-slate-600 dark:text-slate-300 max-w-[200px] truncate">${escapeHtml(m.subject)}</td>
               <td class="py-3 pr-3 font-mono font-bold whitespace-nowrap ${riskColor}">${risk}%</td>
@@ -1872,6 +1872,7 @@
         const data = await res.json();
         state.history = data.history || [];
         renderHistory();
+        renderDashboardWidgets();
       } catch (e) {
         state.history = [];
         renderHistory();

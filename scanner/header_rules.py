@@ -176,6 +176,46 @@ def normalize_lookalike(domain_name: str) -> str:
     norm = norm.replace("5", "s")
     return norm
 
+# Words attackers glue onto a brand name (ublsecure, secure-paypal, ...).
+# A short brand (ubl/hbl/dhl/meta) only counts as "embedded" when it is a
+# whole hyphen/underscore token or glued to one of these — otherwise plain
+# English words containing the letters ("double", "public", "trouble",
+# "metamask") false-positive as brand impersonation.
+_BRAND_GLUE_WORDS = {
+    "secure", "security", "verify", "verification", "alert", "alerts",
+    "login", "signin", "support", "help", "bank", "banking", "online",
+    "official", "account", "accounts", "update", "service", "services",
+    "auth", "wallet", "pay", "payment", "pk", "com", "net", "my",
+    "customer", "care", "center", "centre", "portal", "access",
+}
+
+
+def _brand_embedded(root_dom: str, brand: str) -> bool:
+    """True when `brand` is genuinely embedded in a domain root label.
+
+    Token-boundary matches always count (nayapay-verify, ubl-secure,
+    paypa1-secure after lookalike normalization). Long brands (>=5 chars)
+    also count when concatenated (paypalsecure). Short brands only count
+    glued to an attacker-style word (ublsecure, secureubl), never as an
+    incidental substring of an unrelated word (crypto-double, public).
+    """
+    if not root_dom or not brand:
+        return False
+    tokens = [t for t in re.split(r"[-_]+", root_dom) if t]
+    for token in tokens:
+        if token == brand or normalize_lookalike(token) == brand:
+            return True
+    normalized = normalize_lookalike(root_dom)
+    if len(brand) >= 5:
+        return brand in root_dom or brand in normalized
+    for candidate in (root_dom, normalized):
+        if candidate.startswith(brand) and candidate[len(brand):] in _BRAND_GLUE_WORDS:
+            return True
+        if candidate.endswith(brand) and candidate[:-len(brand)] in _BRAND_GLUE_WORDS:
+            return True
+    return False
+
+
 def check_lookalike_domain(domain: str, enable_homoglyph_check: bool = True) -> dict:
     """Check if domain is a typosquatting / lookalike clone of a known brand."""
     if not domain:
@@ -193,7 +233,7 @@ def check_lookalike_domain(domain: str, enable_homoglyph_check: bool = True) -> 
         detect_homoglyphs(clean_dom) if enable_homoglyph_check else (False, clean_dom, ""))
     if has_homo:
         for brand, target_dom in KNOWN_BRANDS.items():
-            if brand in decoded_dom:
+            if _brand_embedded(decoded_dom.split(".")[0], brand):
                 return {
                     "detected": True,
                     "target_brand": brand.title(),
@@ -221,8 +261,14 @@ def check_lookalike_domain(domain: str, enable_homoglyph_check: bool = True) -> 
                 "reason": f"Typosquatting/Homoglyph clone targeting {brand.title()} (e.g. visual character swap 'rn' -> 'm' or 'I' -> 'l')"
             }
 
+        # Edit-distance allowance scales with brand length and requires
+        # the same first letter, so unrelated words (phase~chase,
+        # double/public containing "ubl") don't match short brands.
         dist = levenshtein_distance(root_dom, target_root)
-        if 1 <= dist <= 2 and len(root_dom) >= 4:
+        max_dist = 1 if len(target_root) <= 5 else 2
+        if (1 <= dist <= max_dist and len(root_dom) >= 4
+                and abs(len(root_dom) - len(target_root)) <= max_dist
+                and root_dom[:1] == target_root[:1]):
             return {
                 "detected": True,
                 "target_brand": brand.title(),
@@ -231,7 +277,7 @@ def check_lookalike_domain(domain: str, enable_homoglyph_check: bool = True) -> 
                 "reason": f"Lookalike domain closely resembling legitimate brand {brand.title()} ({target_dom}) with distance {dist}"
             }
 
-        if brand in root_dom and not clean_dom.endswith("." + target_dom) and clean_dom != target_dom:
+        if _brand_embedded(root_dom, brand) and not clean_dom.endswith("." + target_dom) and clean_dom != target_dom:
             return {
                 "detected": True,
                 "target_brand": brand.title(),

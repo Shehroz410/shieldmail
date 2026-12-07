@@ -629,5 +629,155 @@ class LiveBugRegressionTests(unittest.TestCase):
         self.assertEqual(result["subject"], "Transaction Notification")
 
 
+class Round3RegressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        database.init_db()
+
+    def test_short_brand_substring_is_not_typosquat(self):
+        """'ubl' inside double/public/trouble must not flag UBL impersonation."""
+        from scanner.header_rules import check_lookalike_domain
+        for domain in ("crypto-double.example", "double.example",
+                       "public.example", "trouble.example",
+                       "metamask.example", "phase.example"):
+            self.assertIsNone(check_lookalike_domain(domain), domain)
+        # End-to-end: the live crypto giveaway keeps its scam signals but
+        # loses the false UBL typosquat signal.
+        result = scan(parse_direct_input(
+            "Giveaway <giveaway@crypto-double.example>", "Double your BTC",
+            "Send 1 BTC and we will send back 2 BTC. Guaranteed profit, "
+            "limited time offer, act now!"))
+        self.assertFalse(any(
+            i["rule_id"] == "RULE-HDR-SPOOF-10" and "Ubl" in i["description"]
+            for i in result["indicators"]), result["indicators"])
+
+    def test_real_typosquats_still_detected(self):
+        from scanner.header_rules import check_lookalike_domain
+        cases = {
+            "paypa1.example": "Paypal",
+            "paypa1-secure.example": "Paypal",
+            "paypalsecure.example": "Paypal",
+            "nayapay-verify.example": "Nayapay",
+            "ubl-secure.example": "Ubl",
+            "secure-ubl.example": "Ubl",
+            "ublsecure.example": "Ubl",
+            "ub1-secure.example": "Ubl",
+            "hbl-alert.example": "Hbl",
+            "dhl-express.example": "Dhl",
+            "amazonn.example": "Amazon",
+            "arnazon.example": "Amazon",
+            "chase-secure.example": "Chase",
+        }
+        for domain, brand in cases.items():
+            info = check_lookalike_domain(domain)
+            self.assertIsNotNone(info, domain)
+            self.assertEqual(info["target_brand"], brand, domain)
+        # Official domains stay clean.
+        for domain in ("nayapay.com", "ubl.com.pk", "paypal.com"):
+            self.assertIsNone(check_lookalike_domain(domain), domain)
+
+    def test_manual_and_inbox_scans_unified_without_double_count(self):
+        """Signed-in manual scan + inbox deep scans: one Log, one set of
+        counters, identical before and after a fresh session (reload),
+        and a legacy mailbox_sync history row does not double-count."""
+        email = f"r3-{uuid.uuid4().hex[:8]}@example.test"
+        client = app.test_client()
+        self.assertEqual(client.post(
+            "/api/auth/register",
+            json={"email": email, "password": "secret123"}).status_code, 200)
+        user = database.get_user_by_email(email)
+        try:
+            # Manual scan while signed in.
+            with mocked_network():
+                res = client.post("/api/scan/direct", json={
+                    "sender": "Giveaway <giveaway@crypto-double.example>",
+                    "subject": "Double your BTC",
+                    "body": "Send 1 BTC and we will send back 2 BTC. "
+                            "Guaranteed profit, act now!"})
+            self.assertEqual(res.status_code, 200)
+            manual_verdict = res.get_json()["verdict"]
+
+            # Two inbox deep scans in mailbox_messages...
+            mb_id = database.add_user_mailbox(
+                user["id"], "gmail_oauth", email, '{"access_token": "x"}')
+            database.upsert_mailbox_messages(user["id"], mb_id, [
+                {"id": "r3m1", "sender": "NayaPay <service@nayapay.com>",
+                 "subject": "Transaction Notification", "risk": 0,
+                 "verdict": "Safe"},
+                {"id": "r3m2", "sender": "News <news@example.com>",
+                 "subject": "Weekly digest", "risk": 2, "verdict": "Safe"},
+            ])
+            database.update_mailbox_message_risk(
+                user["id"], "r3m1", 0, "Safe")
+            database.update_mailbox_message_risk(
+                user["id"], "r3m2", 2, "Safe")
+            # ...one of which ALSO has a legacy scan_history row, as the
+            # deep-scan path writes both. It must be counted once.
+            database.save_scan_result(
+                sender="NayaPay <service@nayapay.com>",
+                subject="Transaction Notification", risk_score=0,
+                verdict="Safe", input_type="mailbox_sync",
+                technical_score=0, link_score=0, ai_score=0,
+                indicators=[], user_id=user["id"])
+
+            def snapshot(c):
+                stats = c.get("/api/stats").get_json()
+                history = c.get("/api/history").get_json()["history"]
+                return stats, history
+
+            stats, history = snapshot(client)
+            # 1 manual + 2 inbox = 3, not 4.
+            self.assertEqual(stats["total_scans"], 3, stats)
+            self.assertEqual(stats["safe_count"], 2, stats)
+            self.assertEqual(
+                stats["phishing_count"] + stats["suspicious_count"], 1, stats)
+            self.assertEqual(len(history), 3, history)
+            subjects = [h["subject"] for h in history]
+            self.assertIn("Double your BTC", subjects)
+            self.assertEqual(subjects.count("Transaction Notification"), 1)
+            self.assertIn("Weekly digest", subjects)
+            manual_rows = [h for h in history
+                           if h["subject"] == "Double your BTC"]
+            self.assertEqual(manual_rows[0]["verdict"], manual_verdict)
+            self.assertEqual(
+                database.get_unified_scan_counts(user["id"])["total"], 3)
+
+            # Simulated reload: brand-new session, same account.
+            client2 = app.test_client()
+            self.assertEqual(client2.post(
+                "/api/auth/login",
+                json={"email": email, "password": "secret123"}).status_code, 200)
+            stats2, history2 = snapshot(client2)
+            self.assertEqual(stats2["total_scans"], stats["total_scans"])
+            self.assertEqual(stats2["safe_count"], stats["safe_count"])
+            self.assertEqual(
+                sorted(h["subject"] for h in history2), sorted(subjects))
+        finally:
+            database.clear_scan_history(user_id=user["id"])
+            database.execute_sql(
+                "DELETE FROM mailbox_messages WHERE user_id = ?", (user["id"],))
+            database.execute_sql(
+                "DELETE FROM user_mailboxes WHERE user_id = ?", (user["id"],))
+            database.execute_sql(
+                "DELETE FROM users WHERE id = ?", (user["id"],))
+
+    def test_guest_manual_scan_creates_no_orphan_rows(self):
+        before = database.execute_sql(
+            "SELECT COUNT(*) AS c FROM scan_history WHERE user_id IS NULL",
+            fetchone=True)["c"]
+        guest = app.test_client()
+        with mocked_network():
+            res = guest.post("/api/scan/direct", json={
+                "sender": "Ahmed <ahmed@company.example>",
+                "subject": "Meeting", "body": "See you tomorrow."})
+        self.assertEqual(res.status_code, 200)
+        after = database.execute_sql(
+            "SELECT COUNT(*) AS c FROM scan_history WHERE user_id IS NULL",
+            fetchone=True)["c"]
+        self.assertEqual(after, before)
+        self.assertEqual(guest.get("/api/history").get_json()["history"], [])
+        self.assertEqual(guest.get("/api/stats").get_json()["total_scans"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

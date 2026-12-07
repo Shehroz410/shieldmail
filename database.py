@@ -776,6 +776,90 @@ def get_mailbox_scan_counts(user_id: int) -> dict:
             counts["safe"] += 1
     return counts
 
+def _history_match_key(sender, subject) -> tuple:
+    """Identity key used to recognise the same inbox deep scan recorded in
+    both scan_history (input_type='mailbox_sync') and mailbox_messages."""
+    s = str(sender or "").strip().lower()
+    if "<" in s and ">" in s:
+        s = s.split("<", 1)[1].split(">", 1)[0].strip()
+    return (s, str(subject or "").strip().lower())
+
+
+def get_unified_scan_history(user_id: int, limit: int = 50) -> list:
+    """One consistent audit log: manual scans + inbox deep scans.
+
+    Manual scans live in scan_history; inbox deep scans live in
+    mailbox_messages AND (when the deep scan ran through the scanner)
+    also as scan_history rows with input_type='mailbox_sync'. Merging
+    both naively double-counts inbox scans, while showing only one
+    source makes the other vanish (the live bug: manual scans missing
+    from the Log, counters disagreeing with the table). Here each
+    deep-scanned mailbox message is matched against one mailbox_sync
+    history row (same sender+subject) and shown once — preferring the
+    richer history row — and unmatched rows from either source are
+    kept, so ephemeral-DB history loss still surfaces mailbox scans
+    and clearing the mailbox still leaves history rows.
+    """
+    if not user_id:
+        return []
+    history_rows = execute_sql("""
+        SELECT h.*, COUNT(t.id) as threat_count
+        FROM scan_history h
+        LEFT JOIN threat_indicators t ON h.id = t.scan_id
+        WHERE h.user_id = ?
+        GROUP BY h.id
+        ORDER BY h.scan_date DESC, h.id DESC
+        LIMIT 1000
+    """, (user_id,), fetchall=True) or []
+    merged = []
+    # Multiset of mailbox_sync history rows available to "cover" a
+    # deep-scanned mailbox message so it is not listed twice.
+    cover = {}
+    for row in history_rows:
+        row = dict(row)
+        row["source"] = "scan"
+        merged.append(row)
+        if row.get("input_type") == "mailbox_sync":
+            key = _history_match_key(row.get("sender"), row.get("subject"))
+            cover[key] = cover.get(key, 0) + 1
+    for mb_row in get_mailbox_scan_log(user_id, limit=1000):
+        key = _history_match_key(mb_row.get("sender"), mb_row.get("subject"))
+        if cover.get(key):
+            cover[key] -= 1
+            continue
+        merged.append(mb_row)
+    merged.sort(key=lambda r: (str(r.get("scan_date") or ""), int(r.get("id") or 0)),
+                reverse=True)
+    if limit is None:
+        return merged
+    return merged[:max(0, int(limit))]
+
+
+def scan_category(verdict, risk_score) -> str:
+    """Bucket a scan as phishing/suspicious/safe, tolerating the verdict
+    spellings used by manual scans and mailbox deep scans."""
+    v = str(verdict or "").strip().lower()
+    try:
+        score = float(risk_score or 0)
+    except (TypeError, ValueError):
+        score = 0
+    if "high" in v or "phish" in v or score >= 70:
+        return "phishing"
+    if "suspicious" in v or "warning" in v or score >= 31:
+        return "suspicious"
+    return "safe"
+
+
+def get_unified_scan_counts(user_id: int) -> dict:
+    """Dashboard counters from the same unified log the audit table
+    shows, so counters and Log can never disagree or double-count."""
+    counts = {"total": 0, "phishing": 0, "suspicious": 0, "safe": 0}
+    for row in get_unified_scan_history(user_id, limit=None):
+        counts["total"] += 1
+        counts[scan_category(row.get("verdict"), row.get("final_risk_score"))] += 1
+    return counts
+
+
 def get_scan_history(limit=50, user_id=None):
     """Fetches scan history with tenant isolation. If user_id is provided, filters by user."""
     if not user_id:
