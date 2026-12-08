@@ -30,7 +30,7 @@ from scanner.scam_checker import analyze_scam_input
 from database import save_scan_result
 from scanner.mock_inbox import get_inbox_emails, get_inbox_email_by_id, convert_inbox_item_to_parsed
 from scanner.live_inbox import (
-    connect_and_fetch_inbox, get_live_email_parsed,
+    connect_and_fetch_inbox, normalize_app_password, get_live_email_parsed,
     get_live_inbox_items, clear_live_inbox, detect_phishing_campaigns,
     fetch_gmail_api_messages, fetch_microsoft_graph_messages,
     fetch_single_gmail_message
@@ -854,11 +854,27 @@ def save_and_connect_mailbox():
     if not _EMAIL_RE.match(email_addr) or not password:
         return jsonify({"success": False, "error": "A valid email address and App-Specific Password are required."}), 400
 
-    test_res = connect_and_fetch_inbox(email_addr, password, host or None, port=port, limit=10, user_id=user_id)
+    # Google shows app passwords grouped with spaces; store/use the bare code.
+    password = normalize_app_password(password)
+    test_res = connect_and_fetch_inbox(email_addr, password, host or None, port=port, user_id=user_id, verify_only=True)
     if not test_res.get("success"):
-        # Do not leak internal connection details (SSRF/port-scan oracle).
-        logger.info("[IMAP] connect failed user_id=%s host=%s", user_id, host or "auto")
-        return jsonify({"success": False, "error": "Failed to connect to the mailbox server. Check the host, email, and app password."}), 400
+        # Surface the actionable category (auth vs host vs unreachable)
+        # without leaking internal connection details (SSRF/port-scan oracle).
+        logger.info("[IMAP] connect failed user_id=%s host=%s code=%s", user_id, host or "auto", test_res.get("error_code"))
+        code = test_res.get("error_code")
+        if code == "auth_failed":
+            msg = ("Authentication failed. For Gmail, use a 16-character Google App Password "
+                   "(2-Step Verification must be on), not your normal password. "
+                   "Spaces in the grouped code are fine - they are removed automatically.")
+        elif code == "imap_disabled":
+            msg = test_res.get("error")
+        elif code == "invalid_host":
+            msg = "That IMAP host is not a public mail server. For Gmail, leave the host empty."
+        elif code == "unreachable":
+            msg = "Could not reach the mailbox server. Check the IMAP host (for Gmail leave it empty) and try again."
+        else:
+            msg = "Failed to connect to the mailbox server. Check the host, email, and app password."
+        return jsonify({"success": False, "error": msg, "error_code": code}), 400
 
     mb_id = add_user_mailbox(
         user_id=user_id,

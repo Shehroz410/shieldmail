@@ -2027,5 +2027,98 @@ class I18nToggleTests(unittest.TestCase):
                 browser.close()
 
 
+class ImapAppPasswordTests(unittest.TestCase):
+    """App-password connect path: fake credentials + mocked imaplib only."""
+
+    OK_DNS = {"safe": True, "category": "ok", "reason": "93.184.216.34"}
+
+    def _fake_mail(self, **kw):
+        from unittest.mock import MagicMock
+        fake = MagicMock()
+        fake.select.return_value = ("OK", [b"3"])
+        fake.uid.return_value = ("OK", [b""])
+        for k, v in kw.items():
+            getattr(fake, k).side_effect = v
+        return fake
+
+    def test_grouped_app_password_spaces_stripped(self):
+        from scanner.live_inbox import connect_and_fetch_inbox, normalize_app_password
+        self.assertEqual(normalize_app_password("abcd efgh ijkl mnop"),
+                         "abcdefghijklmnop")
+        # Real passwords containing spaces are never altered.
+        self.assertEqual(normalize_app_password("my real password!"),
+                         "my real password!")
+        fake = self._fake_mail()
+        with patch("scanner.live_inbox.imaplib.IMAP4_SSL", return_value=fake), \
+             patch("scanner.unshortener.validate_url_target", return_value=self.OK_DNS):
+            res = connect_and_fetch_inbox("user@gmail.com", "abcd efgh ijkl mnop",
+                                          user_id=1)
+        self.assertTrue(res["success"], res)
+        self.assertEqual(res["host"], "imap.gmail.com")
+        fake.login.assert_called_once_with("user@gmail.com", "abcdefghijklmnop")
+
+    def test_wrong_password_auth_failed_code(self):
+        import imaplib
+        from scanner.live_inbox import connect_and_fetch_inbox
+        fake = self._fake_mail(login=imaplib.IMAP4.error(
+            b"[AUTHENTICATIONFAILED] Invalid credentials (Failure)"))
+        with patch("scanner.live_inbox.imaplib.IMAP4_SSL", return_value=fake), \
+             patch("scanner.unshortener.validate_url_target", return_value=self.OK_DNS):
+            res = connect_and_fetch_inbox("user@gmail.com", "wrongpassword1234",
+                                          user_id=1)
+        self.assertFalse(res["success"])
+        self.assertEqual(res["error_code"], "auth_failed")
+        self.assertIn("App-Specific Password", res["error"])
+
+    def test_timeout_is_unreachable_not_auth(self):
+        from scanner.live_inbox import connect_and_fetch_inbox
+        with patch("scanner.live_inbox.imaplib.IMAP4_SSL",
+                   side_effect=socket.timeout("timed out")), \
+             patch("scanner.unshortener.validate_url_target", return_value=self.OK_DNS):
+            res = connect_and_fetch_inbox("user@gmail.com", "x", user_id=1)
+        self.assertFalse(res["success"])
+        self.assertEqual(res["error_code"], "unreachable")
+
+    def test_verify_only_does_not_fetch(self):
+        from scanner.live_inbox import connect_and_fetch_inbox
+        fake = self._fake_mail(uid=socket.timeout("slow mailbox"))
+        with patch("scanner.live_inbox.imaplib.IMAP4_SSL", return_value=fake), \
+             patch("scanner.unshortener.validate_url_target", return_value=self.OK_DNS):
+            res = connect_and_fetch_inbox("user@gmail.com", "abcd efgh ijkl mnop",
+                                          user_id=1, verify_only=True)
+        self.assertTrue(res["success"], res)
+        fake.uid.assert_not_called()
+
+    def test_endpoint_surfaces_auth_error_and_stores_normalized(self):
+        database.init_db()
+        client = app.test_client()
+        email = f"imap-{uuid.uuid4().hex[:8]}@example.test"
+        self.assertEqual(client.post("/api/auth/register", json={
+            "email": email, "password": "TestPass123!"}).status_code, 200)
+        with patch("app.connect_and_fetch_inbox", return_value={
+                "success": False, "error_code": "auth_failed",
+                "error": "Authentication failed."}):
+            res = client.post("/api/mailboxes/connect", json={
+                "email": "test@gmail.com", "password": "abcd efgh ijkl mnop",
+                "host": "", "port": 993, "provider": "imap"})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("App Password", res.get_json()["error"])
+        self.assertEqual(res.get_json()["error_code"], "auth_failed")
+
+        captured = {}
+
+        def fake_connect(email_addr, password, host, **kw):
+            captured["password"] = password
+            captured["verify_only"] = kw.get("verify_only")
+            return {"success": True, "host": "imap.gmail.com", "emails": []}
+
+        with patch("app.connect_and_fetch_inbox", side_effect=fake_connect):
+            res = client.post("/api/mailboxes/connect", json={
+                "email": "test@gmail.com", "password": "abcd efgh ijkl mnop",
+                "host": "", "port": 993, "provider": "imap"})
+        self.assertEqual(res.status_code, 200, res.get_json())
+        self.assertEqual(captured["password"], "abcdefghijklmnop")
+        self.assertTrue(captured["verify_only"])
+
 if __name__ == "__main__":
     unittest.main()

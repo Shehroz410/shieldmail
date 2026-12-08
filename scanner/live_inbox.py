@@ -1,4 +1,6 @@
 import imaplib
+import re
+import socket
 import email
 from email import policy
 import requests
@@ -305,6 +307,19 @@ def fetch_microsoft_graph_messages(access_token: str, limit: int = 15, user_id: 
     except Exception as e:
         return {"success": False, "error": f"Failed to fetch from Microsoft Graph: {str(e)}"}
 
+
+def normalize_app_password(password: str) -> str:
+    """Google displays app passwords grouped ('abcd efgh ijkl mnop') and
+    users paste them exactly like that; IMAP login needs the bare
+    16-character code. Strip whitespace only when the result is exactly
+    a 16-char alphanumeric app password, so real passwords that happen
+    to contain spaces are never altered."""
+    pw = (password or "").strip()
+    compact = re.sub(r"\s+", "", pw)
+    if compact != pw and re.fullmatch(r"[A-Za-z0-9]{16}", compact):
+        return compact
+    return pw
+
 def connect_and_fetch_inbox(
     username: str,
     password: str,
@@ -313,10 +328,11 @@ def connect_and_fetch_inbox(
     limit: int = 15,
     user_id: int = None,
     mailbox_id: int = None,
+    verify_only: bool = False,
 ) -> dict:
     """Connects to real IMAP server (SSL Port 993), fetches recent real emails directly."""
     username = username.strip()
-    password = password.strip()
+    password = normalize_app_password(password)
 
     if not host:
         host, port = get_imap_host_by_provider(username)
@@ -324,16 +340,33 @@ def connect_and_fetch_inbox(
     # SSRF guard: IMAP connect must never reach internal/private hosts or
     # arbitrary ports (authenticated port-scan oracle otherwise).
     if port != 993:
-        return {"success": False, "error": "Only IMAP over SSL (port 993) is supported."}
+        return {"success": False, "error_code": "invalid_port", "error": "Only IMAP over SSL (port 993) is supported."}
     from scanner.unshortener import validate_url_target
     check = validate_url_target(f"https://{host}/")
     if check["category"] != "ok":
-        return {"success": False, "error": "IMAP host is not a public mail server."}
+        return {"success": False, "error_code": "invalid_host", "error": "IMAP host is not a public mail server."}
 
     try:
         mail = imaplib.IMAP4_SSL(host, port, timeout=10)
         mail.login(username, password)
-        mail.select("INBOX", readonly=True)
+        _sel = mail.select("INBOX", readonly=True)
+        sel_status = _sel[0] if isinstance(_sel, tuple) and _sel else "OK"
+        if sel_status != "OK":
+            try:
+                mail.logout()
+            except Exception:
+                pass
+            return {"success": False, "error_code": "imap_disabled",
+                    "error": "Signed in, but the INBOX could not be opened. For Gmail, enable IMAP access in Gmail Settings > See all settings > Forwarding and POP/IMAP."}
+        if verify_only:
+            # Connect-time check only: a slow/large mailbox fetch must not
+            # fail an otherwise correct app password. Sync fetches later.
+            try:
+                mail.logout()
+            except Exception:
+                pass
+            return {"success": True, "count": 0, "emails": [], "host": host,
+                    "username": username, "verified": True}
 
         status, messages = mail.uid("search", None, "ALL")
         if status != "OK" or not messages[0]:
@@ -397,11 +430,15 @@ def connect_and_fetch_inbox(
         if "AUTHENTICATIONFAILED" in err_msg or "Invalid credentials" in err_msg:
             return {
                 "success": False,
+                "error_code": "auth_failed",
                 "error": "Authentication failed. For Gmail/Yahoo/iCloud/Zoho, please generate and use an App-Specific Password (not your regular account password) with 2FA enabled."
             }
-        return {"success": False, "error": f"IMAP Error: {err_msg}"}
+        return {"success": False, "error_code": "imap_error", "error": f"IMAP Error: {err_msg}"}
+    except (socket.timeout, TimeoutError, ConnectionError, OSError) as e:
+        return {"success": False, "error_code": "unreachable",
+                "error": f"Could not reach the mailbox server {host}:{port} ({e}). Check the host and try again."}
     except Exception as e:
-        return {"success": False, "error": f"Failed to connect to mailbox server {host}:{port}: {str(e)}"}
+        return {"success": False, "error_code": "connect_failed", "error": f"Failed to connect to mailbox server {host}:{port}: {str(e)}"}
 
 def get_live_email_parsed(item_id: str, user_id: int = None):
     store_key = user_id if user_id is not None else "_anon"
