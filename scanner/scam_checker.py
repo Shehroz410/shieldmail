@@ -354,6 +354,12 @@ def analyze_scam_input(text, user_id=None):
         + "Link na kholain, OTP/PIN na batayen, paisay na bhejain. "
           "Pehle official app/number se tasdeeq karain. — ShieldMail AI"
     )
+    share_en = (
+        f"⚠️ ShieldMail warning: This message/link looks {int(round(score))}% dangerous ({verdict_en}). "
+        + (f"Reason: {top['type']}. " if top else "")
+        + "Do not open links, do not share OTP/PIN, do not send money. "
+          "Verify first through the official app/number. — ShieldMail AI"
+    )
     return {
         "input_kind": input_kind,
         "final_risk_score": score,
@@ -365,6 +371,7 @@ def analyze_scam_input(text, user_id=None):
         "actions_en": actions_en,
         "actions_ur": actions_ur,
         "share_text_ur": share_ur,
+        "share_text_en": share_en,
         "scan_uid": str(_uuid.uuid4()),
         "scan_date": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }

@@ -1,5 +1,5 @@
 // ShieldMail AI - Service Worker for PWA Offline Shell & Fast Caching
-const CACHE_NAME = 'shieldmail-cache-v5';
+const CACHE_NAME = 'shieldmail-cache-v6';
 const STATIC_ASSETS = [
   '/',
   '/static/css/style.css',

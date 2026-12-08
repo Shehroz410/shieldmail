@@ -1871,5 +1871,161 @@ class CoursePlatformFalsePositiveTests(unittest.TestCase):
         self.assertNotIn("'NOT CONFIGURED'", html)
 
 
+class I18nToggleTests(unittest.TestCase):
+    """2026-12-08 user report: with English selected, many places
+    still showed Roman Urdu (hardcoded sellable-upgrade strings)."""
+
+    URDU_UI_STRINGS = [
+        "Ye message scam hai ya nahi", "Muft Scam Check Karain",
+        "Is Haftay Ki Safety Summary", "Checks (7 din)",
+        "Apne aur ghar walon ko scam se bachayen",
+        "Check Karain — Scam Hai Ya Nahi",
+        "Message paste karain, jawab yahan aayega",
+        "JazzCash OTP wala", "Asal bank alert", "Mashhoor",
+        "jald aa raha hai", "Muft Check Shuru Karain",
+        "Sign up zaroori nahi", "Gmail Connect Karain",
+        "Khatray pakray gaye", "Hifazat score",
+    ]
+    ENGLISH_UI_STRINGS = [
+        "Is this message a scam?", "Check a Scam for Free",
+        "This Week's Safety Summary", "Checks (7 days)",
+        "Protect yourself and your family from scams",
+        "Check — Is It a Scam?",
+        "Paste a message and the answer will appear here",
+        "JazzCash OTP example", "Real bank alert",
+        "Start a Free Check", "No sign-up needed",
+        "Connect Gmail", "Threats flagged", "Safety score",
+    ]
+
+    def test_share_text_both_languages(self):
+        from scanner.scam_checker import analyze_scam_input as check_scam_text
+        result = check_scam_text(
+            "JazzCash account band ho jayega, OTP batain bit.ly/x")
+        self.assertIn("dangerous", result["share_text_en"])
+        self.assertIn("khatarnak", result["share_text_ur"])
+
+    def test_browser_language_toggle_covers_whole_ui(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            for candidate in glob.glob(os.path.expanduser(
+                    "~/.local/lib/python*/site-packages")):
+                if candidate not in sys.path:
+                    sys.path.append(candidate)
+            try:
+                from playwright.sync_api import sync_playwright
+            except ImportError:
+                self.skipTest("playwright not available")
+        chrome = (os.environ.get("SHIELDMAIL_CHROME")
+                  or "/opt/hatch/bin/hatch-chromium-sandbox")
+        if not os.path.exists(chrome):
+            chrome = (shutil.which("chromium") or shutil.which("google-chrome")
+                      or shutil.which("chromium-browser"))
+        if not chrome:
+            self.skipTest("no chromium executable available")
+
+        canned = {
+            "input_kind": "message", "final_risk_score": 95,
+            "verdict": "High Risk / Phishing",
+            "verdict_en": "High Risk — likely a scam",
+            "verdict_ur": "Zyada khatra — ye scam lagta hai",
+            "indicators": [{
+                "rule_id": "RULE-PK-OTP-30", "type": "OTP / PIN Request",
+                "type_ur": "OTP / PIN maanga gaya",
+                "severity": "Critical", "weight": 40,
+                "description": "Asks for OTP.",
+                "description_ur": "OTP maanga gaya hai."}],
+            "actions_en": ["Do not share OTP."],
+            "actions_ur": ["OTP bilkul na batayen."],
+            "share_text_en": "ShieldMail warning: 95% dangerous. Do not share OTP.",
+            "share_text_ur": "ShieldMail warning: 95% khatra. OTP na batayen.",
+            "links": [], "history_persisted": False,
+        }
+        root = Path(__file__).parent
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True, executable_path=chrome, args=["--no-sandbox"])
+            try:
+                context = browser.new_context(
+                    timezone_id="Asia/Karachi",
+                    permissions=["clipboard-read", "clipboard-write"])
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+
+                def route_handler(route):
+                    if "/api/scam-check" in route.request.url:
+                        route.fulfill(status=200,
+                                      content_type="application/json",
+                                      body=json.dumps(canned))
+                    else:
+                        route.fulfill(status=200,
+                                      content_type="application/json",
+                                      body="{}")
+                page.route("**/api/**", route_handler)
+                page.goto((root / "index.html").as_uri())
+                page.wait_for_timeout(700)
+
+                # English (default): English everywhere, no Roman Urdu UI.
+                body_en = page.locator("body").inner_text()
+                for s in self.ENGLISH_UI_STRINGS:
+                    self.assertIn(s, body_en)
+                for s in self.URDU_UI_STRINGS:
+                    self.assertNotIn(s, body_en)
+                self.assertIn("Paste the message here",
+                              page.get_attribute("#scam-input", "placeholder"))
+
+                # Scam verdict + share warning in English.
+                page.evaluate("switchView('scam')")
+                page.fill("#scam-input", "JazzCash OTP batain")
+                page.click("#run-scam-btn")
+                page.wait_for_timeout(500)
+                result_en = page.locator("#scam-result-active").inner_text()
+                self.assertIn("High Risk", result_en)
+                self.assertIn("What you should do", result_en)
+                self.assertNotIn("Kya karna chahiye", result_en)
+                page.click("#scam-share-btn")
+                page.wait_for_timeout(300)
+                self.assertIn("dangerous",
+                              page.evaluate("navigator.clipboard.readText()"))
+
+                # Roman Urdu: English UI replaced, verdict re-renders.
+                page.select_option("#lang-toggle", "ur")
+                page.wait_for_timeout(400)
+                body_ur = page.locator("body").inner_text()
+                for s in self.URDU_UI_STRINGS:
+                    self.assertIn(s, body_ur)
+                for s in self.ENGLISH_UI_STRINGS:
+                    self.assertNotIn(s, body_ur)
+                self.assertIn("Message yahan paste karain",
+                              page.get_attribute("#scam-input", "placeholder"))
+                result_ur = page.locator("#scam-result-active").inner_text()
+                self.assertIn("Zyada khatra", result_ur)
+                self.assertIn("Kya karna chahiye", result_ur)
+                page.click("#scam-share-btn")
+                page.wait_for_timeout(300)
+                self.assertIn("khatra",
+                              page.evaluate("navigator.clipboard.readText()"))
+                self.assertEqual(page.evaluate(
+                    "localStorage.getItem('shieldmail-lang')"), "ur")
+
+                # Persistence across reload, then back to English.
+                page.reload()
+                page.wait_for_timeout(700)
+                self.assertEqual(page.input_value("#lang-toggle"), "ur")
+                self.assertIn("Ye message scam hai ya nahi",
+                              page.locator("body").inner_text())
+                page.select_option("#lang-toggle", "en")
+                page.wait_for_timeout(400)
+                body_back = page.locator("body").inner_text()
+                self.assertIn("Is this message a scam?", body_back)
+                for s in self.URDU_UI_STRINGS:
+                    self.assertNotIn(s, body_back)
+                self.assertFalse(
+                    [e for e in errors if "Unexpected" in e], errors)
+            finally:
+                browser.close()
+
+
 if __name__ == "__main__":
     unittest.main()

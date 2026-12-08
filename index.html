@@ -235,20 +235,21 @@
           <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6">
             <div class="flex flex-wrap items-start justify-between gap-4">
               <div class="max-w-2xl">
-                <h2 class="text-lg font-bold text-slate-900 dark:text-white">Ye message scam hai ya nahi?</h2>
+                <h2 class="text-lg font-bold text-slate-900 dark:text-white">Is this message a scam?</h2>
                 <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  Aam aadmi email nahi kholta — scam WhatsApp aur SMS par aata hai: JazzCash/EasyPaisa block ki dhamki,
-                  BISP inaam, parcel fee, ya ghar walon ke naam par paisay. Koi bhi message, link ya number paste karain,
-                  ShieldMail foran Roman Urdu mein batayega ke khatra hai ya nahi — sign up ke baghair, muft.
+                  Most people never open email — scams arrive on WhatsApp and SMS: JazzCash/EasyPaisa block threats,
+                  BISP prizes, parcel fees, or money requests in a family member's name. Paste any message, link or number and
+                  ShieldMail instantly tells you whether it is dangerous — free, with no sign-up.
                 </p>
-                <div class="flex flex-wrap gap-2 mt-3 text-[11px]">
+                <p class="text-[11px] font-medium text-slate-400 mt-3">Example scam messages:</p>
+                <div class="flex flex-wrap gap-2 mt-1.5 text-[11px]" data-i18n-skip>
                   <span class="px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 font-medium">"Account band ho jayega, OTP batain"</span>
                   <span class="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium">"BISP se Rs 25,000 inaam jeeta hai"</span>
                   <span class="px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium">"Ami, mein mushkil mein hoon, paisay bhej do"</span>
                 </div>
               </div>
               <div class="flex flex-col gap-2 shrink-0">
-                <button onclick="switchView('scam')" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm">Muft Scam Check Karain</button>
+                <button onclick="switchView('scam')" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm">Check a Scam for Free</button>
                 <button onclick="switchView('pricing')" class="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Family Protection — Rs 499/month</button>
               </div>
             </div>
@@ -258,11 +259,11 @@
           <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 class="text-base font-bold text-slate-900 dark:text-white">Is Haftay Ki Safety Summary</h2>
+                <h2 class="text-base font-bold text-slate-900 dark:text-white">This Week's Safety Summary</h2>
                 <p id="weekly-summary-text" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Loading your last 7 days…</p>
               </div>
               <div class="flex items-center gap-5 text-center">
-                <div><p id="weekly-scans" class="text-xl font-bold font-mono text-slate-900 dark:text-white">0</p><p class="text-[10px] text-slate-400">Checks (7 din)</p></div>
+                <div><p id="weekly-scans" class="text-xl font-bold font-mono text-slate-900 dark:text-white">0</p><p class="text-[10px] text-slate-400">Checks (7 days)</p></div>
                 <div><p id="weekly-threats" class="text-xl font-bold font-mono text-rose-600 dark:text-rose-400">0</p><p class="text-[10px] text-slate-400">Threats flagged</p></div>
                 <div><p id="weekly-score" class="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">—</p><p class="text-[10px] text-slate-400">Safety score</p></div>
               </div>
@@ -522,7 +523,7 @@
                   </div>
 
                   <div class="flex items-center gap-3 shrink-0">
-                    <button id="share-warning-btn" title="Copy WhatsApp warning for family" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition">WhatsApp Warning Copy</button>
+                    <button id="share-warning-btn" title="Copy WhatsApp warning for family" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition">Copy WhatsApp Warning</button>
                     <button id="copy-report-btn" title="Copy JSON Verdict" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-[11px] font-mono text-slate-600 dark:text-slate-300 transition">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> JSON
                     </button>
@@ -598,30 +599,30 @@
               <div>
                 <h2 class="text-base font-bold text-slate-900 dark:text-white">Scam Checker — WhatsApp / SMS / Link / Number</h2>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  Jo message aaya hai wo yahan paste kar dain. JazzCash, EasyPaisa, bank, BISP, parcel,
-                  nokri ya ghar walon ke naam wala message — hum batayenge ye scam hai ya nahi, aur kya karna chahiye.
-                  Sign up zaroori nahi.
+                  Paste the message you received here. JazzCash, EasyPaisa, bank, BISP, parcel,
+                  job, or family-emergency messages — we will tell you whether it is a scam and what you should do.
+                  No sign-up needed.
                 </p>
               </div>
-              <textarea id="scam-input" rows="6" placeholder="Message yahan paste karain… masalan: JazzCash account band ho jayega, OTP batain" class="w-full px-3.5 py-3 text-sm rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-emerald-500 resize-none"></textarea>
+              <textarea id="scam-input" rows="6" placeholder="Paste the message here… e.g. Your JazzCash account will be blocked, share your OTP" class="w-full px-3.5 py-3 text-sm rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-emerald-500 resize-none"></textarea>
               <div class="flex flex-wrap gap-2 text-[11px]">
-                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-rose-500/10 font-medium transition" data-example="JazzCash: Apka account band ho jayega, foran verify karain aur OTP batain bit.ly/jazz-verify">JazzCash OTP wala</button>
-                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-amber-500/10 font-medium transition" data-example="Mubarak ho! Aap ne BISP ki taraf se Rs 25000 inaam jeeta hai, processing fee bhejain">BISP inaam wala</button>
-                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-blue-500/10 font-medium transition" data-example="Ami mein mushkil mein hoon, ye mera naya number hai, foran 20000 paisay bhej do">Ghar walon wala</button>
-                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500/10 font-medium transition" data-example="NayaPay: Rs 5,000 received from Ahmed. Your balance is Rs 12,300. Kabhi apna OTP share na karain.">Asal bank alert</button>
+                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-rose-500/10 font-medium transition" data-example="JazzCash: Apka account band ho jayega, foran verify karain aur OTP batain bit.ly/jazz-verify">JazzCash OTP example</button>
+                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-amber-500/10 font-medium transition" data-example="Mubarak ho! Aap ne BISP ki taraf se Rs 25000 inaam jeeta hai, processing fee bhejain">BISP prize example</button>
+                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-blue-500/10 font-medium transition" data-example="Ami mein mushkil mein hoon, ye mera naya number hai, foran 20000 paisay bhej do">Family emergency example</button>
+                <button class="scam-example px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500/10 font-medium transition" data-example="NayaPay: Rs 5,000 received from Ahmed. Your balance is Rs 12,300. Kabhi apna OTP share na karain.">Real bank alert</button>
               </div>
               <button id="run-scam-btn" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-semibold text-sm transition shadow-sm">
-                <span id="scam-btn-text">Check Karain — Scam Hai Ya Nahi?</span>
+                <span id="scam-btn-text">Check — Is It a Scam?</span>
               </button>
               <p class="text-[11px] text-slate-400 leading-relaxed">
-                Muft check: har 10 minute mein 20 checks. Sign in karne se aap ke checks Log mein mehfooz rehte hain
-                aur Gmail ki hifazat bhi milti hai.
+                Free checks: 20 checks every 10 minutes. Sign in to keep your checks in the Log
+                and get Gmail protection too.
               </p>
             </div>
             <div class="lg:col-span-7 soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6 min-h-[380px]">
               <div id="scam-result-idle" class="my-auto py-12 text-center space-y-3">
-                <h3 class="text-sm font-bold text-slate-900 dark:text-white">Message paste karain, jawab yahan aayega</h3>
-                <p class="text-xs text-slate-500 max-w-sm mx-auto">Verdict, wajah aur "kya karna chahiye" — English ya Roman Urdu mein, upar se zaban chun lain.</p>
+                <h3 class="text-sm font-bold text-slate-900 dark:text-white">Paste a message and the answer will appear here</h3>
+                <p class="text-xs text-slate-500 max-w-sm mx-auto">Verdict, reasons and "what you should do" — in English or Roman Urdu; pick your language above.</p>
               </div>
               <div id="scam-result-active" class="hidden space-y-4 fade-up"></div>
             </div>
@@ -631,47 +632,47 @@
         <!-- VIEW: PRICING -->
         <section id="view-pricing" class="view-section hidden fade-up space-y-5">
           <div class="text-center max-w-2xl mx-auto">
-            <h2 class="text-xl font-bold text-slate-900 dark:text-white">Apne aur ghar walon ko scam se bachayen</h2>
-            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">Ek scam mein hazaron rupay ja sakte hain. ShieldMail us se kam mein poori family ki hifazat karta hai.</p>
+            <h2 class="text-xl font-bold text-slate-900 dark:text-white">Protect yourself and your family from scams</h2>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">One scam can cost you thousands of rupees. ShieldMail protects your whole family for less.</p>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
             <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-6 space-y-4">
               <h3 class="text-sm font-bold">Free</h3>
               <p class="text-3xl font-bold font-mono">Rs 0</p>
               <ul class="text-xs text-slate-500 dark:text-slate-400 space-y-2">
-                <li>WhatsApp/SMS Scam Checker (20 checks / 10 minute)</li>
-                <li>Link aur phone number check</li>
-                <li>Roman Urdu verdict aur warning copy</li>
+                <li>WhatsApp/SMS Scam Checker (20 checks / 10 minutes)</li>
+                <li>Link and phone number checks</li>
+                <li>Roman Urdu verdicts and warning copy</li>
                 <li>Email deep scan (manual)</li>
               </ul>
-              <button onclick="switchView('scam')" class="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-xs font-semibold transition">Muft Check Shuru Karain</button>
+              <button onclick="switchView('scam')" class="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-xs font-semibold transition">Start a Free Check</button>
             </div>
             <div class="soft-card bg-white dark:bg-darkCard border-2 border-blue-500 rounded-2xl p-6 space-y-4">
-              <div class="flex items-center justify-between"><h3 class="text-sm font-bold">Pro</h3><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400">Mashhoor</span></div>
+              <div class="flex items-center justify-between"><h3 class="text-sm font-bold">Pro</h3><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400">Popular</span></div>
               <p class="text-3xl font-bold font-mono">Rs 499<span class="text-xs font-medium text-slate-400"> / user / month</span></p>
               <ul class="text-xs text-slate-500 dark:text-slate-400 space-y-2">
-                <li>Gmail inbox ki live hifazat — har email ka risk score</li>
-                <li>Scam Checker zyada limit ke sath, checks Log mein mehfooz</li>
-                <li>Trusted sender allowlist (apna bank/wallet)</li>
-                <li>Weekly safety summary aur threat alerts dashboard mein</li>
+                <li>Live Gmail inbox protection — a risk score for every email</li>
+                <li>Higher Scam Checker limit, with checks saved in your Log</li>
+                <li>Trusted sender allowlist (your bank/wallet)</li>
+                <li>Weekly safety summary and threat alerts on your dashboard</li>
               </ul>
-              <button onclick="openMailboxModal()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">Gmail Connect Karain</button>
+              <button onclick="openMailboxModal()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">Connect Gmail</button>
             </div>
             <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-6 space-y-4">
               <h3 class="text-sm font-bold">Business / Family</h3>
               <p class="text-3xl font-bold font-mono">Rs 1,499<span class="text-xs font-medium text-slate-400"> / month</span></p>
               <ul class="text-xs text-slate-500 dark:text-slate-400 space-y-2">
-                <li>Multiple mailboxes ek hi account mein</li>
-                <li>Poori family ke liye Scam Checker warning sharing</li>
-                <li>Allowlist/blacklist aur rules control</li>
-                <li>Family members ke alag accounts — jald aa raha hai</li>
+                <li>Multiple mailboxes in one account</li>
+                <li>Scam Checker warning sharing for the whole family</li>
+                <li>Allowlist/blacklist and rules control</li>
+                <li>Separate accounts for family members — coming soon</li>
               </ul>
-              <button onclick="openMailboxModal()" class="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Shuru Karain</button>
+              <button onclick="openMailboxModal()" class="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Get Started</button>
             </div>
           </div>
           <p class="text-center text-[11px] text-slate-400">
-            Payment JazzCash/EasyPaisa se — jald aa raha hai. Abhi Pro/Business lene ke liye sign up kar ke Gmail connect karain;
-            online payment abhi live nahi hai, koi paisay yahan nahi kat-te.
+            JazzCash/EasyPaisa payment is coming soon. To get Pro/Business now, sign up and connect Gmail;
+            online payment is not live yet and no money is taken here.
           </p>
         </section>
 
@@ -1407,10 +1408,56 @@
       if (state.lang === 'ur') return res.verdict_ur || VERDICT_UR[res.verdict] || res.verdict;
       return res.verdict_en || res.verdict;
     }
+    const INDICATOR_TYPE_UR = {
+      'Authenticated Brand Identity': 'Tasdeeq Shuda Brand Pehchan',
+      'BEC Wire-Transfer Request': 'Paisay Transfer Ki Darkhwast (BEC)',
+      'Bank Details Change Request': 'Bank Tafseel Badalnay Ki Darkhwast',
+      'Blacklisted Domain': 'Blacklist Shuda Domain',
+      'Blacklisted URL Destination': 'Blacklist Shuda Link Manzil',
+      'Brand Name, Unofficial Link': 'Brand Ka Naam, Ghair-Official Link',
+      'Course Platform Sender': 'Course Platform Bhejne Wala',
+      'Credential Request by Email': 'Email Se Password/OTP Maanga Gaya',
+      'Critical Dangerous Attachment': 'Sangeen Khatarnak File',
+      'Crypto Giveaway / Doubling Scam': 'Crypto Double Karne Ka Scam',
+      'DKIM Cryptographic Failure': 'DKIM Tasdeeq Nakaam',
+      'DMARC Policy Failure': 'DMARC Policy Nakaam',
+      'Direct IP Address Link': 'Seedha IP Address Link',
+      'Display Name Authority Spoofing': 'Naam Se Ikhtiyar Ki Nakal',
+      'Double-Extension Attachment': 'Dohri Extension Wali File',
+      'Email Authentication Not Provided': 'Email Tasdeeq Faraham Nahi',
+      'Gift Card Code Request': 'Gift Card Code Maanga Gaya',
+      'Google Safe Browsing Match': 'Google Safe Browsing Mein Khatra',
+      'Hidden Link Mismatch (Phishing Trap)': 'Chhupa Link Farq (Phishing Jaal)',
+      'High Risk Verdict Basis': 'Zyada Khatra Faislay Ki Bunyad',
+      'High-Risk Attachment': 'Zyada Khatray Wali File',
+      'High-Risk Top-Level Domain (TLD)': 'Zyada Khatray Wala Domain (TLD)',
+      'Indirect Prompt Injection Attack': 'AI Ko Dhoka Dene Ki Koshish',
+      'Institution Name / Sender Domain Mismatch': 'Idaray Ka Naam / Domain Farq',
+      'Link Destination Unverified': 'Link Manzil Ghair-Tasdeeq Shuda',
+      'Lookalike Brand Domain': 'Brand Jaisa Milta Julta Domain',
+      'Lookalike Domain (Typosquatting)': 'Milta Julta Domain (Typosquatting)',
+      'Lookalike Reply-To Domain': 'Milta Julta Reply-To Domain',
+      'Malformed Link': 'Kharab Link',
+      'Official Brand Domain': 'Official Brand Domain',
+      'Phone Number Cannot Be Verified': 'Number Ki Tasdeeq Nahi Ho Sakti',
+      'QR Payment Request (Quishing Language)': 'QR Payment Darkhwast',
+      'Quishing Suspected (QR Image + Payment Language)': 'QR Scam Ka Shak',
+      'Quishing Threat (QR Code Phishing)': 'QR Code Phishing Khatra',
+      'Reply-To Domain Differs': 'Reply-To Domain Alag Hai',
+      'Reply-To Mismatch': 'Reply-To Farq',
+      'SPF Authentication Failure': 'SPF Tasdeeq Nakaam',
+      'SSRF Attack / Private Metadata Probe': 'SSRF Hamla / Andarooni System Jaach',
+      'Sender Impersonation (Bahroop)': 'Bhejne Walay Ki Nakal (Bahroop)',
+      'Suspicious URL Path Pattern': 'Mashkook Link Rasta',
+      'Suspicious Verdict Basis': 'Mashkook Faislay Ki Bunyad',
+      'Unknown Link Destination': 'Namaloom Link Manzil',
+      'Unresolved Shortened Link': 'Chhota Link, Manzil Namaloom',
+      'Wire-Transfer Request': 'Paisay Transfer Ki Darkhwast'
+    };
     function indicatorText(ind) {
       if (state.lang === 'ur') {
         return {
-          type: ind.type_ur || ind.type,
+          type: ind.type_ur || INDICATOR_TYPE_UR[ind.type] || ind.type,
           description: ind.description_ur || INDICATOR_UR[ind.rule_id] || ind.description
         };
       }
@@ -1435,6 +1482,16 @@
       return ['No strong scam signs found; still never share OTP/PIN.'];
     }
     function buildShareWarning(res) {
+      if (state.lang !== 'ur') {
+        if (res.share_text_en) return res.share_text_en;
+        const riskEn = Math.round(res.final_risk_score || 0);
+        const topEn = (res.indicators || [])[0];
+        const reasonEn = topEn ? (topEn.type || '') : '';
+        return '⚠️ ShieldMail warning: This message/email looks ' + riskEn + '% dangerous (' +
+          (res.verdict_en || res.verdict) + ').' +
+          (reasonEn ? ' Reason: ' + reasonEn + '.' : '') +
+          ' Do not open links, do not share OTP/PIN, do not send money. Verify first through the official app/number. — ShieldMail AI';
+      }
       if (res.share_text_ur) return res.share_text_ur;
       const risk = Math.round(res.final_risk_score || 0);
       const top = (res.indicators || [])[0];
@@ -1456,21 +1513,551 @@
         showToast(text);
       }
     }
+    // -------------------------------------------------------------
+    // FULL UI I18N: every visible string follows the language toggle.
+    // Static HTML is English by default; this dictionary maps each
+    // English UI string to Roman Urdu and back, so switching renders
+    // the whole page (incl. dynamically added nodes via observer)
+    // in the selected language only. Exact-match only, so user data
+    // (senders, subjects) is never rewritten.
+    // -------------------------------------------------------------
+    const I18N_PAIRS = [
+      // Brand / nav / header
+      ['AI Email Security', 'AI Email Hifazat'],
+      ['Dashboard', 'Dashboard'],
+      ['Deep Scanner', 'Gehra Scanner'],
+      ['Scam Checker', 'Scam Checker'],
+      ['FREE', 'MUFT'],
+      ['Live Inbox', 'Live Inbox'],
+      ['Reports & Log', 'Reports aur Log'],
+      ['Data Security', 'Data Hifazat'],
+      ['Pricing', 'Qeematein'],
+      ['Gmail OAuth + IMAP SSL encrypted with AES-256', 'Gmail OAuth + IMAP SSL, AES-256 se mehfooz'],
+      ['+ Connect Mailbox', '+ Mailbox Connect Karain'],
+      ['Scan Email', 'Email Scan Karain'],
+      ['Loading…', 'Load ho raha hai…'],
+      ['Checking session…', 'Session check ho raha hai…'],
+      ['Home', 'Home'], ['Scan', 'Scan'], ['Scam?', 'Scam?'], ['Inbox', 'Inbox'],
+      ['Log', 'Log'], ['Rules', 'Rules'], ['Overview', 'Jaiza'],
+      ['Scanner', 'Scanner'], ['Security', 'Hifazat'],
+      ['Deep Email Scanner', 'Gehra Email Scanner'],
+      ['Reports & Audit Log', 'Reports aur Audit Log'],
+      ['Data Security & Rules', 'Data Hifazat aur Rules'],
+      ['Language / Zaban', 'Zaban / Language'],
+      ['Live Feed Alerts', 'Live Alerts'],
+      ['Switch Light / Dark theme', 'Light / Dark theme badlain'],
+      // Hero
+      ['Is this message a scam?', 'Ye message scam hai ya nahi?'],
+      ["Most people never open email — scams arrive on WhatsApp and SMS: JazzCash/EasyPaisa block threats, BISP prizes, parcel fees, or money requests in a family member's name. Paste any message, link or number and ShieldMail instantly tells you whether it is dangerous — free, with no sign-up.",
+       'Aam aadmi email nahi kholta — scam WhatsApp aur SMS par aata hai: JazzCash/EasyPaisa block ki dhamki, BISP inaam, parcel fee, ya ghar walon ke naam par paisay. Koi bhi message, link ya number paste karain, ShieldMail foran batayega ke khatra hai ya nahi — sign up ke baghair, muft.'],
+      ['Example scam messages:', 'Scam message ki misalein:'],
+      ['Check a Scam for Free', 'Muft Scam Check Karain'],
+      ['Family Protection — Rs 499/month', 'Family Hifazat — Rs 499/month'],
+      // Weekly summary
+      ["This Week's Safety Summary", 'Is Haftay Ki Safety Summary'],
+      ['Loading your last 7 days…', 'Pichlay 7 din load ho rahe hain…'],
+      ['Checks (7 days)', 'Checks (7 din)'],
+      ['Threats flagged', 'Khatray pakray gaye'],
+      ['Safety score', 'Hifazat score'],
+      // KPI / charts / dashboard tables
+      ['Total Scanned', 'Kul Scan Hue'],
+      ['Phishing Blocked', 'Phishing Rokay Gaye'],
+      ['Suspicious', 'Mashkook'],
+      ['Safe Verified', 'Mehfooz Tasdeeq Shuda'],
+      ['Threat Overview Timeline', 'Khatron Ka Jaiza'],
+      ['Real-time daily activity from database', 'Database se rozana ki live sargarmi'],
+      ['Safe', 'Mehfooz'], ['Blocked', 'Roka Gaya'], ['All', 'Sab'],
+      ['Weekly (7D)', 'Hafta (7D)'], ['Monthly (30D)', 'Mahina (30D)'],
+      ['Protection Rate', 'Hifazat Ki Sharah'],
+      ['Live', 'Live'],
+      ['Threats Stopped', 'Khatray Rokay Gaye'],
+      ['Blocked Rate', 'Roknay Ki Sharah'],
+      ['Threats Recognized', 'Pakray Gaye Khatray'],
+      ['See all', 'Sab dekhain'],
+      ['Sender', 'Bhejne Wala'], ['Subject', 'Subject'],
+      ['Risk Score', 'Khatra Score'], ['Verdict', 'Faisla'],
+      ['Action', 'Action'], ['Time', 'Waqt'], ['Risk', 'Khatra'],
+      ['Attack Vectors Breakdown', 'Hamlay Ke Tareeqay'],
+      ['No scan records in audit log.', 'Audit log mein koi scan record nahi hai.'],
+      ['Inspect', 'Dekhain'],
+      ['View scan explanation', 'Scan ki wajah dekhain'],
+      ['View threat explanation', 'Khatray ki wajah dekhain'],
+      ['No attack vector anomalies recorded yet.', 'Abhi tak koi hamlay ka tareeqa record nahi hua.'],
+      ['Live scans evaluate credential harvesting, typosquatting, spoofing, and malicious payloads.',
+       'Live scans password chori, miltay jultay domain, nakal aur khatarnak files ko check karte hain.'],
+      ['Scanned', 'Scan Hua'], ['Recent', 'Haal Hi Mein'],
+      ['Unknown', 'Namaloom'], ['No Subject', 'Subject Nahi'],
+      // Scanner
+      ['Manual Input', 'Khud Likhen'], ['Upload .eml', '.eml Upload Karain'],
+      ['Load template...', 'Template load karain...'],
+      ['HBL Credential Phish', 'HBL Password Phish'],
+      ['CEO Wire Fraud (BEC)', 'CEO Paisay Fraud (BEC)'],
+      ['Office 365 Spoof', 'Office 365 Nakal'],
+      ['Clear fields', 'Khane saaf karain'],
+      ['Sender', 'Bhejne Wala'], ['(or Content below)', '(ya neeche content)'],
+      ['Reply-To (Optional)', 'Reply-To (Ikhtiyari)'],
+      ['Immediate Verification Required', 'Foran Tasdeeq Zaroori Hai'],
+      ['Email Content / Links', 'Email Content / Links'],
+      ['Paste email body, raw message text, or links...', 'Email ka text, message ya links paste karain...'],
+      ['Raw Headers (Optional - SPF/DKIM)', 'Raw Headers (Ikhtiyari - SPF/DKIM)'],
+      ['Received: from mail.server.com... (Optional)', 'Received: from mail.server.com... (Ikhtiyari)'],
+      ['file or browse', 'file yahan chorain ya chunain'],
+      ['Drop RFC822', 'RFC822'],
+      ['Processed locally in RAM · Zero body storage', 'RAM mein process hota hai · Body mehfooz nahi hoti'],
+      ['Run Deep Forensic Scan', 'Gehra Forensic Scan Chalayen'],
+      ['Scanning...', 'Scan ho raha hai...'],
+      ['Awaiting Email Inspection', 'Email Check Ka Intezar'],
+      ['Enter email details on the left and click', 'Baayein taraf email ki tafseel likhen aur click karain'],
+      ['to evaluate header authentication, SSRF unshortened links, and Gemini AI threat intent.',
+       'taake header tasdeeq, chhotay links aur Gemini AI khatra check ho sakay.'],
+      ['Evaluating SPF/DKIM, link safety & AI intent...', 'SPF/DKIM, link hifazat aur AI check ho raha hai...'],
+      ['ZERO-BODY PIPELINE', 'ZERO-BODY PIPELINE'],
+      ['Live Diagnostic', 'Live Check'],
+      ['Copy WhatsApp Warning', 'WhatsApp Warning Copy Karain'],
+      ['Copy WhatsApp warning for family', 'Family ke liye WhatsApp warning copy karain'],
+      ['Copy JSON Verdict', 'JSON Faisla Copy Karain'],
+      ['RISK', 'KHATRA'],
+      ['Header Auth (40%)', 'Header Tasdeeq (40%)'],
+      ['Links & Files (30%)', 'Links aur Files (30%)'],
+      ['AI Threat Intent (30%)', 'AI Khatra Irada (30%)'],
+      ['Threat Indicators', 'Khatray Ki Nishaniyan'],
+      ['Links & Files', 'Links aur Files'],
+      ['Headers & SPF', 'Headers aur SPF'],
+      ['AI Summary & Preview', 'AI Khulasa aur Jhalak'],
+      ['No active scan report loaded.', 'Koi scan report load nahi hai.'],
+      ['Copy JSON Report', 'JSON Report Copy Karain'],
+      ['Copied!', 'Copy ho gaya!'],
+      ['No suspicious indicators detected. Email passed cryptographic and AI checks.',
+       'Koi mashkook nishani nahi mili. Email cryptographic aur AI checks se guzar gaya.'],
+      ['No suspicious indicators detected in the supplied content. Cryptographic authentication (SPF/DKIM) was not provided and remains unverified.',
+       'Diye gaye content mein koi mashkook nishani nahi mili. Cryptographic tasdeeq (SPF/DKIM) faraham nahi thi aur ghair-tasdeeq shuda hai.'],
+      ['This older record kept its score and sub-scores but not its original named signals. Rescan the email from the inbox to refresh the full signal-by-signal explanation with current rules. Until then, treat the verdict above as the result — do not click links or send payment based on this record alone.',
+       'Is puranay record mein score aur sub-scores hain lekin asal signals nahi. Poori wajah ke liye inbox se email dobara scan karain. Tab tak upar walay faislay ko hi natija samjhen — sirf is record par link na kholain aur paisay na bhejain.'],
+      ['No hyperlinked URLs or file attachments detected in message.',
+       'Message mein koi link ya file attachment nahi mili.'],
+      ['NON-WEB LINK', 'WEB LINK NAHI'],
+      ['UNKNOWN DESTINATION', 'MANZIL NAMALOOM'],
+      ['FLAGGED THREAT', 'KHATRA PAKRA GAYA'],
+      ['CHECKED CLEAN', 'CHECK KIYA — SAAF'],
+      ['SUSPICIOUS / THREAT', 'MASHKOOK / KHATRA'],
+      ['Hidden Href Mismatch:', 'Chhupa Hua Link Farq:'],
+      ['SSRF-Safe Unshortened Destination:', 'SSRF-Mehfooz Asal Manzil:'],
+      ['SPF Check:', 'SPF Check:'], ['DKIM Check:', 'DKIM Check:'],
+      ['DMARC Policy:', 'DMARC Policy:'],
+      ['Zero-Body Cryptographic Proof:', 'Zero-Body Cryptographic Saboot:'],
+      ['SHA-256 Memory Purged', 'SHA-256 Memory Saaf'],
+      ['NOT PROVIDED', 'FARAHAM NAHI'],
+      ['Gemini AI Threat Intent Rationale', 'Gemini AI Khatray Ki Wajah'],
+      ['No psychological threat vectors detected.', 'Koi zehni dabao wala khatra nahi mila.'],
+      ['Behavioral Anomaly & Intent Signals:', 'Rawaiya aur Irada Nishaniyan:'],
+      ['Urgency Pressure', 'Jaldi Ka Dabao'],
+      ['Authority Spoof', 'Ikhtiyar Ki Nakal'],
+      ['Cred Harvesting', 'Password Chori'],
+      ['Sanitized Safe Preview:', 'Mehfooz Jhalak:'],
+      ['Diagnostic Verdict', 'Check Faisla'],
+      ['HIGH RISK PHISHING', 'ZYADA KHATRA PHISHING'],
+      ['SAFE VERIFIED', 'MEHFOOZ TASDEEQ SHUDA'],
+      ['Deep scan from connected mailbox.', 'Connect shuda mailbox se gehra scan.'],
+      ['Critical', 'Sangeen'], ['High', 'Zyada'], ['Medium', 'Darmiyana'],
+      ['CRITICAL', 'SANGEEN'], ['HIGH', 'ZYADA'], ['MEDIUM', 'DARMIYANA'],
+      // Scam checker
+      ['Scam Checker — WhatsApp / SMS / Link / Number', 'Scam Checker — WhatsApp / SMS / Link / Number'],
+      ['Paste the message you received here. JazzCash, EasyPaisa, bank, BISP, parcel, job, or family-emergency messages — we will tell you whether it is a scam and what you should do. No sign-up needed.',
+       'Jo message aaya hai wo yahan paste kar dain. JazzCash, EasyPaisa, bank, BISP, parcel, nokri ya ghar walon ke naam wala message — hum batayenge ye scam hai ya nahi, aur kya karna chahiye. Sign up zaroori nahi.'],
+      ['Paste the message here… e.g. Your JazzCash account will be blocked, share your OTP',
+       'Message yahan paste karain… masalan: JazzCash account band ho jayega, OTP batain'],
+      ['JazzCash OTP example', 'JazzCash OTP wala'],
+      ['BISP prize example', 'BISP inaam wala'],
+      ['Family emergency example', 'Ghar walon wala'],
+      ['Real bank alert', 'Asal bank alert'],
+      ['Check — Is It a Scam?', 'Check Karain — Scam Hai Ya Nahi?'],
+      ['Free checks: 20 checks every 10 minutes. Sign in to keep your checks in the Log and get Gmail protection too.',
+       'Muft check: har 10 minute mein 20 checks. Sign in karne se aap ke checks Log mein mehfooz rehte hain aur Gmail ki hifazat bhi milti hai.'],
+      ['Paste a message and the answer will appear here', 'Message paste karain, jawab yahan aayega'],
+      ['Verdict, reasons and "what you should do" — in English or Roman Urdu; pick your language above.',
+       'Faisla, wajah aur "kya karna chahiye" — English ya Roman Urdu mein, upar se zaban chun lain.'],
+      // Pricing
+      ['Protect yourself and your family from scams', 'Apne aur ghar walon ko scam se bachayen'],
+      ['One scam can cost you thousands of rupees. ShieldMail protects your whole family for less.',
+       'Ek scam mein hazaron rupay ja sakte hain. ShieldMail us se kam mein poori family ki hifazat karta hai.'],
+      ['Free', 'Muft'],
+      ['WhatsApp/SMS Scam Checker (20 checks / 10 minutes)', 'WhatsApp/SMS Scam Checker (20 checks / 10 minute)'],
+      ['Link and phone number checks', 'Link aur phone number check'],
+      ['Roman Urdu verdicts and warning copy', 'Roman Urdu faislay aur warning copy'],
+      ['Email deep scan (manual)', 'Email gehra scan (manual)'],
+      ['Start a Free Check', 'Muft Check Shuru Karain'],
+      ['Popular', 'Mashhoor'],
+      ['/ user / month', '/ user / mahina'],
+      ['/ month', '/ mahina'],
+      ['Live Gmail inbox protection — a risk score for every email',
+       'Gmail inbox ki live hifazat — har email ka khatra score'],
+      ['Higher Scam Checker limit, with checks saved in your Log',
+       'Scam Checker zyada limit ke sath, checks Log mein mehfooz'],
+      ['Trusted sender allowlist (your bank/wallet)', 'Bharosay walay bhejne walon ki allowlist (apna bank/wallet)'],
+      ['Weekly safety summary and threat alerts on your dashboard',
+       'Haftawar safety summary aur khatra alerts dashboard mein'],
+      ['Connect Gmail', 'Gmail Connect Karain'],
+      ['Multiple mailboxes in one account', 'Multiple mailboxes ek hi account mein'],
+      ['Scam Checker warning sharing for the whole family', 'Poori family ke liye Scam Checker warning sharing'],
+      ['Allowlist/blacklist and rules control', 'Allowlist/blacklist aur rules control'],
+      ['Separate accounts for family members — coming soon', 'Family members ke alag accounts — jald aa raha hai'],
+      ['Get Started', 'Shuru Karain'],
+      ['JazzCash/EasyPaisa payment is coming soon. To get Pro/Business now, sign up and connect Gmail; online payment is not live yet and no money is taken here.',
+       'Payment JazzCash/EasyPaisa se — jald aa raha hai. Abhi Pro/Business lene ke liye sign up kar ke Gmail connect karain; online payment abhi live nahi hai, koi paisay yahan nahi kat-te.'],
+      // Inbox
+      ['Mailbox:', 'Mailbox:'],
+      ['Checking…', 'Check ho raha hai…'],
+      ['Disconnect', 'Disconnect Karain'],
+      ['Connect Mailbox', 'Mailbox Connect Karain'],
+      ['Sync Now', 'Abhi Sync Karain'],
+      ['Syncing...', 'Sync ho raha hai...'],
+      ['Reconnect Gmail', 'Gmail Dobara Connect Karain'],
+      ['Live Protection Stream', 'Live Hifazat Stream'],
+      ['Not connected', 'Connect nahi hai'],
+      ['Checking mailbox connection…', 'Mailbox connection check ho raha hai…'],
+      ['No Messages Imported Yet', 'Abhi Koi Message Nahi Aaya'],
+      ['No Matching Emails in Filter', 'Filter Mein Koi Email Nahi'],
+      ['Your mailbox is connected, and 0 messages were returned (imports up to 15 recent messages).',
+       'Aap ka mailbox connect hai, aur 0 messages aaye (15 haal ki emails tak aati hain).'],
+      ['Sync Live Inbox', 'Live Inbox Sync Karain'],
+      ['No Connected Mailboxes', 'Koi Mailbox Connect Nahi'],
+      ['Connect your Gmail or IMAP account using encrypted credentials to monitor incoming emails.',
+       'Aanay wali emails ki nigrani ke liye apna Gmail ya IMAP account mehfooz tareeqay se connect karain.'],
+      ['Deep scan complete', 'Gehra scan mukammal'],
+      ['Scan again', 'Dobara Scan'],
+      // Log
+      ['Scan Audit Log', 'Scan Audit Log'],
+      ['Persisted in SQLite database — zero body storage cryptographically preserved.',
+       'SQLite database mein mehfooz — body bilkul mehfooz nahi hoti.'],
+      ['Filter sender or subject...', 'Bhejne wala ya subject filter karain...'],
+      ['Reset Log', 'Log Reset Karain'],
+      ['No matching scans found for your search.', 'Aap ki talash se koi scan nahi mila.'],
+      ['No scan audit records found in database.', 'Database mein koi scan record nahi mila.'],
+      // Security / rules
+      ['Glass-Box Detection Rules Engine', 'Glass-Box Detection Rules Engine'],
+      ['Deterministic rules actively governing the backend scanning pipeline.',
+       'Pakay rules jo backend scanning ko chala rahe hain.'],
+      ['Live Engine Sync', 'Live Engine Sync'],
+      ['App Security Posture', 'App Hifazat Ki Halat'],
+      ['Server KMS controls & runtime threat heuristics.', 'Server KMS controls aur live khatra andazay.'],
+      ['Auto-Flag High Risk', 'Zyada Khatra Auto-Flag'],
+      ['Flag emails ≥ 70% risk (read-only mailbox — mail is not moved)',
+       '70% ya zyada khatray wali emails flag karain (mailbox sirf parha jata hai — mail move nahi hoti)'],
+      ['SSRF Safe Unshortener', 'SSRF Mehfooz Unshortener'],
+      ['Unwind bit.ly, tinyurl without host probes', 'bit.ly, tinyurl ko host check kiye baghair kholain'],
+      ['Zero-Body Storage Enforced', 'Zero-Body Storage Lazmi'],
+      ['Purge email body from RAM after scan', 'Scan ke baad email body RAM se saaf kar dain'],
+      ['Active', 'Chalu'], ['Disabled', 'Band'], ['Enabled', 'Chalu'],
+      ['Personal Threat Blacklist', 'Zaati Khatra Blacklist'],
+      ['Flag mail from designated domains as high risk', 'Chuninda domains ki mail ko zyada khatra flag karain'],
+      ['Reason (e.g. Credential harvesting)', 'Wajah (masalan password chori)'],
+      ['Add Domain', 'Domain Shamil Karain'],
+      ['Trusted Sender Allowlist', 'Bharosay Walay Bhejne Walon Ki Allowlist'],
+      ['Allowlisted senders score low and are never flagged (malicious links/attachments still block)',
+       'Allowlist walay bhejne walon ka score kam rehta hai aur wo flag nahi hote (khatarnak links/files phir bhi rukte hain)'],
+      ['e.g. nayapay.com or service@nayapay.com', 'masalan nayapay.com ya service@nayapay.com'],
+      ['Reason (e.g. My bank alerts)', 'Wajah (masalan mere bank alerts)'],
+      ['Add Sender', 'Bhejne Wala Shamil Karain'],
+      ['Your threat blacklist is empty.', 'Aap ki khatra blacklist khaali hai.'],
+      ['Your trusted sender allowlist is empty.', 'Aap ki bharosay wali allowlist khaali hai.'],
+      ['Custom blocked threat domain', 'Apna roka gaya khatra domain'],
+      ['Trusted sender', 'Bharosay wala bhejne wala'],
+      ['Remove', 'Hatayen'],
+      ['Reply-To Domain Mismatch', 'Reply-To Domain Farq'],
+      ['QR Code Phishing (Quishing)', 'QR Code Phishing (Quishing)'],
+      ['AI Prompt Injection Trap', 'AI Prompt Dhoka Jaal'],
+      ['Shortened URL Redirect Trace', 'Chhota URL Asal Manzil'],
+      ['First-Time Financial Wire BEC', 'Pehli Dafa Paisay Transfer BEC'],
+      // Connect mailbox modal
+      ['Connect Email Account', 'Email Account Connect Karain'],
+      ['Incremental 3-Way Sync & Zero-Permission Fallback', 'Incremental 3-Way Sync aur Bina Permission Wala Tareeqa'],
+      ['Close modal', 'Modal band karain'],
+      ['App Password', 'App Password'],
+      ['Forward', 'Forward'],
+      ['Official Google OAuth 2.0 (Incremental Consent)', 'Official Google OAuth 2.0 (Incremental Consent)'],
+      ['Connect your Gmail inbox directly via official Google API. ShieldMail only requests',
+       'Apna Gmail inbox official Google API se seedha connect karain. ShieldMail sirf ye permission maangta hai'],
+      ['permission. Refresh tokens are AES-256-GCM encrypted.', 'Refresh tokens AES-256-GCM se mehfooz hain.'],
+      ['Connect Gmail (1-Click Google OAuth)', 'Gmail Connect Karain (1-Click Google OAuth)'],
+      ['Microsoft Entra ID (Graph API)', 'Microsoft Entra ID (Graph API)'],
+      ['Connect your Outlook, Hotmail, or Microsoft 365 enterprise mailbox via official Microsoft Graph API with',
+       'Apna Outlook, Hotmail ya Microsoft 365 mailbox official Microsoft Graph API se connect karain, scope'],
+      ['scope.', 'ke sath.'],
+      ['Connect Outlook / Microsoft 365', 'Outlook / Microsoft 365 Connect Karain'],
+      ['Connect with Email + App Password', 'Email + App Password Se Connect Karain'],
+      ['For Gmail, use a Google App Password (requires 2-Step Verification), not your normal password. Gmail\'s IMAP server is detected automatically.',
+       'Gmail ke liye Google App Password istemal karain (2-Step Verification zaroori hai), aam password nahi. Gmail ka IMAP server khud pehchan liya jata hai.'],
+      ['Create a Google App Password', 'Google App Password banayen'],
+      ['Email Address', 'Email Pata'],
+      ['IMAP Host (Auto-detected if empty)', 'IMAP Host (Khaali ho to khud pehchana jayega)'],
+      ['imap.gmail.com (auto-detected)', 'imap.gmail.com (khud pehchana jayega)'],
+      ['App-Specific Password', 'App Ke Liye Khas Password'],
+      ['16-character App Password', '16 haroof ka App Password'],
+      ['Use an app-specific password for Gmail, Yahoo, iCloud, Zoho, or another IMAP provider that supports them.',
+       'Gmail, Yahoo, iCloud, Zoho ya kisi aur IMAP provider ke liye app ka khas password istemal karain.'],
+      ['Connect with App Password', 'App Password Se Connect Karain'],
+      ['Connecting & Encrypting...', 'Connect aur mehfooz ho raha hai...'],
+      ['Zero-Permission Forwarding', 'Bina Permission Forwarding'],
+      ["Don't want to grant mailbox access? Simply forward any suspicious email to your dedicated ShieldMail intake address. Our webhook will automatically scan attachments, links, and headers in RAM without storing your email body.",
+       'Mailbox access nahi dena chahte? Koi bhi mashkook email apne ShieldMail intake pate par forward kar dain. Hamara webhook files, links aur headers RAM mein scan karega, email body mehfooz kiye baghair.'],
+      ['Copy', 'Copy'],
+      // Account modal / confirm modal
+      ['Account & Mailbox', 'Account aur Mailbox'],
+      ['Close account modal', 'Account modal band karain'],
+      ['Signed-in User', 'Sign-in User'],
+      ['Switch / Reconnect Mailbox', 'Mailbox Badlain / Dobara Connect Karain'],
+      ['Disconnect Mailbox', 'Mailbox Disconnect Karain'],
+      ['Sign Out', 'Sign Out'],
+      ['Clear Audit Log?', 'Audit Log Saaf Karain?'],
+      ['This will permanently delete all recorded email scans from the database.',
+       'Is se database ke tamam record shuda email scans hamesha ke liye delete ho jayenge.'],
+      ['Cancel', 'Cancel'],
+      ['Clear Log', 'Log Saaf Karain'],
+      ['+ Connect', '+ Connect'],
+      ['Mailbox', 'Mailbox'],
+      ['Gmail Account', 'Gmail Account'],
+      ['No mailbox connected.', 'Koi mailbox connect nahi hai.'],
+      // Toasts / dynamic messages (exact)
+      ['Please enter at least a Sender or Email Content to scan.',
+       'Scan ke liye kam az kam Bhejne Wala ya Email Content likhen.'],
+      ['Forensic JSON report copied to clipboard.', 'Forensic JSON report clipboard par copy ho gayi.'],
+      ['Failed to copy report to clipboard.', 'Report clipboard par copy nahi ho saki.'],
+      ['Error inspecting audit record.', 'Audit record dekhne mein ghalti hui.'],
+      ['Sign in and connect a mailbox first.', 'Pehle sign in kar ke mailbox connect karain.'],
+      ['Sync complete: 0 messages in Gmail mailbox.', 'Sync mukammal: Gmail mailbox mein 0 messages hain.'],
+      ['Mailbox sync failed.', 'Mailbox sync nakaam ho gaya.'],
+      ['Network error while syncing mailbox.', 'Mailbox sync ke doran network ghalti hui.'],
+      ['Mailbox disconnected.', 'Mailbox disconnect ho gaya.'],
+      ['Failed to disconnect mailbox.', 'Mailbox disconnect nahi ho saka.'],
+      ['Failed to scan mailbox item.', 'Mailbox item scan nahi ho saka.'],
+      ['Trusted sender removed from allowlist.', 'Bharosay wala bhejne wala allowlist se hat gaya.'],
+      ['Error deleting trusted sender.', 'Bharosay wala bhejne wala hatane mein ghalti hui.'],
+      ['Domain removed from blacklist.', 'Domain blacklist se hat gaya.'],
+      ['Error deleting domain.', 'Domain hatane mein ghalti hui.'],
+      ['Google OAuth unavailable.', 'Google OAuth dastiyab nahi hai.'],
+      ['Failed to start Google OAuth.', 'Google OAuth shuru nahi ho saka.'],
+      ['Microsoft OAuth unavailable.', 'Microsoft OAuth dastiyab nahi hai.'],
+      ['Failed to start Microsoft OAuth.', 'Microsoft OAuth shuru nahi ho saka.'],
+      ['Scan intake address copied to clipboard.', 'Scan intake pata clipboard par copy ho gaya.'],
+      ['Copied JSON report', 'JSON report copy ho gayi'],
+      ['Scanner inputs cleared', 'Scanner khane saaf ho gaye'],
+      ['Failed to upload EML file.', 'EML file upload nahi ho saki.'],
+      ['Failed to connect to IMAP server.', 'IMAP server se connect nahi ho saka.'],
+      ['Domain added to threat blacklist.', 'Domain khatra blacklist mein shamil ho gaya.'],
+      ['Failed to add domain.', 'Domain shamil nahi ho saka.'],
+      ['Sender added to trusted allowlist.', 'Bhejne wala bharosay wali allowlist mein shamil ho gaya.'],
+      ['Failed to add trusted sender.', 'Bhejne wala shamil nahi ho saka.'],
+      ['Scan audit log reset successfully.', 'Scan audit log reset ho gaya.'],
+      ['Error clearing history.', 'History saaf karne mein ghalti hui.'],
+      ['Mailbox connected successfully!', 'Mailbox connect ho gaya!'],
+      ['Signed in successfully!', 'Sign in ho gaya!'],
+      ['Signed out successfully.', 'Sign out ho gaya.'],
+      ['Error communicating with authentication server.', 'Authentication server se rabta nahi ho saka.'],
+      ['No Threat Data', 'Koi Khatra Data Nahi'],
+      ['Suspicious Warning', 'Mashkook Warning'],
+      ['Blocked Threats', 'Rokay Gaye Khatray'],
+      ['Safe Emails', 'Mehfooz Emails'],
+      ['Checking...', 'Check ho raha hai...'],
+      ['Allowed', 'Ijazat'], ['Flagged', 'Flag Hua'],
+      ['Auto-Flagged', 'Auto-Flag Hua'], ['Quarantined', 'Quarantine Hua']
+    ];
+    const I18N_EN_TO_UR = new Map(I18N_PAIRS);
+    const I18N_UR_TO_EN = new Map(I18N_PAIRS.map(([en, ur]) => [ur, en]));
+    // Interpolated strings: [englishRegex, urduTemplate, urduRegex, englishTemplate]
+    const I18N_PATTERNS = [
+      [/^Last synced: (.+) • (\d+) fetched(?: • (\d+) deep scanned)?(?: • (\d+) retries pending)?$/,
+       (m) => 'Aakhri sync: ' + m[1] + ' • ' + m[2] + ' aayen' +
+         (m[3] ? ' • ' + m[3] + ' gehra scan' : '') +
+         (m[4] ? ' • ' + m[4] + ' dobara koshish baqi' : ''),
+       /^Aakhri sync: (.+) • (\d+) aayen(?: • (\d+) gehra scan)?(?: • (\d+) dobara koshish baqi)?$/,
+       (m) => 'Last synced: ' + m[1] + ' • ' + m[2] + ' fetched' +
+         (m[3] ? ' • ' + m[3] + ' deep scanned' : '') +
+         (m[4] ? ' • ' + m[4] + ' retries pending' : '')],
+      [/^(.+) \((\d+) emails\)$/, (m) => m[1] + ' (' + m[2] + ' emails)',
+       /^(.+) \((\d+) emails\)$/, (m) => m[1] + ' (' + m[2] + ' emails)'],
+      [/^(\d+)% RISK$/, (m) => m[1] + '% KHATRA',
+       /^(\d+)% KHATRA$/, (m) => m[1] + '% RISK'],
+      [/^(\d+) flagged$/, (m) => m[1] + ' flag hue',
+       /^(\d+) flag hue$/, (m) => m[1] + ' flagged'],
+      [/^Glass-Box Forensic Signals \((\d+)\)$/, (m) => 'Glass-Box Forensic Nishaniyan (' + m[1] + ')',
+       /^Glass-Box Forensic Nishaniyan \((\d+)\)$/, (m) => 'Glass-Box Forensic Signals (' + m[1] + ')'],
+      [/^Inspected Links & URL Destinations \((\d+)\)$/, (m) => 'Check Kiye Gaye Links aur Manzilein (' + m[1] + ')',
+       /^Check Kiye Gaye Links aur Manzilein \((\d+)\)$/, (m) => 'Inspected Links & URL Destinations (' + m[1] + ')'],
+      [/^Inspected Attachments & Payloads \((\d+)\)$/, (m) => 'Check Ki Gayi Files (' + m[1] + ')',
+       /^Check Ki Gayi Files \((\d+)\)$/, (m) => 'Inspected Attachments & Payloads (' + m[1] + ')'],
+      [/^Sender: (.+)$/, (m) => 'Bhejne Wala: ' + m[1],
+       /^Bhejne Wala: (.+)$/, (m) => 'Sender: ' + m[1]],
+      [/^Stored explanation incomplete \((\d+)% (.*)\)\.$/,
+       (m) => 'Mehfooz wajah adhoori hai (' + m[1] + '% ' + m[2] + ').',
+       /^Mehfooz wajah adhoori hai \((\d+)% (.*)\)\.$/,
+       (m) => 'Stored explanation incomplete (' + m[1] + '% ' + m[2] + ').'],
+      [/^This (\d+)% verdict came from the combined sub-scores above; the stored signals below are informational only\. Rescan the email for the full current explanation\.$/,
+       (m) => 'Ye ' + m[1] + '% faisla upar walay sub-scores ko mila kar aaya hai; neeche wali nishaniyan sirf maloomat ke liye hain. Poori wajah ke liye email dobara scan karain.',
+       /^Ye (\d+)% faisla upar walay sub-scores ko mila kar aaya hai; neeche wali nishaniyan sirf maloomat ke liye hain\. Poori wajah ke liye email dobara scan karain\.$/,
+       (m) => 'This ' + m[1] + '% verdict came from the combined sub-scores above; the stored signals below are informational only. Rescan the email for the full current explanation.'],
+      [/^No emails matched the "(.+)" filter\.$/, (m) => '"' + m[1] + '" filter mein koi email nahi mili.',
+       /^"(.+)" filter mein koi email nahi mili\.$/, (m) => 'No emails matched the "' + m[1] + '" filter.'],
+      [/^Rule '(.+)' (Enabled|Disabled)\.$/,
+       (m) => "Rule '" + (I18N_EN_TO_UR.get(m[1]) || m[1]) + "' " + (m[2] === 'Enabled' ? 'chalu' : 'band') + ' ho gaya.',
+       /^Rule '(.+)' (chalu|band) ho gaya\.$/,
+       (m) => "Rule '" + (I18N_UR_TO_EN.get(m[1]) || m[1]) + "' " + (m[2] === 'chalu' ? 'Enabled' : 'Disabled') + '.'],
+      [/^Welcome back, (.+)!$/, (m) => 'Khush aamdeed, ' + m[1] + '!',
+       /^Khush aamdeed, (.+)!$/, (m) => 'Welcome back, ' + m[1] + '!'],
+      [/^Sync complete: (\d+) emails up to date \(0 new\)\.$/,
+       (m) => 'Sync mukammal: ' + m[1] + ' emails taaza hain (0 nayi).',
+       /^Sync mukammal: (\d+) emails taaza hain \(0 nayi\)\.$/,
+       (m) => 'Sync complete: ' + m[1] + ' emails up to date (0 new).'],
+      [/^Synced (\d+) emails \((\d+) new\)\.$/,
+       (m) => m[1] + ' emails sync huin (' + m[2] + ' nayi).',
+       /^(\d+) emails sync huin \((\d+) nayi\)\.$/,
+       (m) => 'Synced ' + m[1] + ' emails (' + m[2] + ' new).'],
+      [/^Initiating deep scan for message #(.+)\.\.\.$/,
+       (m) => 'Message #' + m[1] + ' ka gehra scan shuru ho raha hai...',
+       /^Message #(.+) ka gehra scan shuru ho raha hai\.\.\.$/,
+       (m) => 'Initiating deep scan for message #' + m[1] + '...'],
+      [/^Connected mailbox: (.+)$/, (m) => 'Connect shuda mailbox: ' + m[1],
+       /^Connect shuda mailbox: (.+)$/, (m) => 'Connected mailbox: ' + m[1]],
+      [/^Loaded (.+) template into inputs\.$/, (m) => m[1] + ' template khanon mein load ho gaya.',
+       /^(.+) template khanon mein load ho gaya\.$/, (m) => 'Loaded ' + m[1] + ' template into inputs.'],
+      [/^Uploading & scanning: (.+)\.\.\.$/, (m) => 'Upload aur scan ho raha hai: ' + m[1] + '...',
+       /^Upload aur scan ho raha hai: (.+)\.\.\.$/, (m) => 'Uploading & scanning: ' + m[1] + '...'],
+      [/^Scan complete: (.+) \((\d+)% risk\)$/,
+       (m) => 'Scan mukammal: ' + m[1] + ' (' + m[2] + '% khatra)',
+       /^Scan mukammal: (.+) \((\d+)% khatra\)$/,
+       (m) => 'Scan complete: ' + m[1] + ' (' + m[2] + '% risk)'],
+      [/^> \[01\] Parsing RFC822 headers & Reply-To alignment\.\.\.$/,
+       () => '> [01] RFC822 headers aur Reply-To check ho raha hai...',
+       /^> \[01\] RFC822 headers aur Reply-To check ho raha hai\.\.\.$/,
+       () => '> [01] Parsing RFC822 headers & Reply-To alignment...'],
+      [/^> \[02\] Evaluating active Glass-Box Detection Rules\.\.\.$/,
+       () => '> [02] Glass-Box Detection Rules check ho rahe hain...',
+       /^> \[02\] Glass-Box Detection Rules check ho rahe hain\.\.\.$/,
+       () => '> [02] Evaluating active Glass-Box Detection Rules...'],
+      [/^> \[03\] Unwinding shortened URLs & checking homoglyphs\.\.\.$/,
+       () => '> [03] Chhotay URLs khul rahe hain aur miltay jultay haroof check ho rahe hain...',
+       /^> \[03\] Chhotay URLs khul rahe hain aur miltay jultay haroof check ho rahe hain\.\.\.$/,
+       () => '> [03] Unwinding shortened URLs & checking homoglyphs...'],
+      [/^> \[04\] Executing Gemini AI threat intent & zero-body cleanup\.\.\.$/,
+       () => '> [04] Gemini AI khatra check aur zero-body safai ho rahi hai...',
+       /^> \[04\] Gemini AI khatra check aur zero-body safai ho rahi hai\.\.\.$/,
+       () => '> [04] Executing Gemini AI threat intent & zero-body cleanup...']
+    ];
+    function translateString(raw) {
+      if (!raw) return raw;
+      const lead = (raw.match(/^\s*/) || [''])[0];
+      const trail = (raw.match(/\s*$/) || [''])[0];
+      const core = raw.trim().replace(/\s+/g, ' ');
+      if (!core) return raw;
+      const map = state.lang === 'ur' ? I18N_EN_TO_UR : I18N_UR_TO_EN;
+      if (map.has(core)) return lead + map.get(core) + trail;
+      for (const [enRe, toUr, urRe, toEn] of I18N_PATTERNS) {
+        const re = state.lang === 'ur' ? enRe : urRe;
+        const m = core.match(re);
+        if (m) return lead + (state.lang === 'ur' ? toUr(m) : toEn(m)) + trail;
+      }
+      return raw;
+    }
+    let i18nApplying = false;
+    function translateTree(root) {
+      if (!root || i18nApplying) return;
+      i18nApplying = true;
+      try {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            const parent = node.parentElement;
+            if (!parent) return NodeFilter.FILTER_REJECT;
+            if (parent.closest('script, style, textarea, [data-i18n-skip]')) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+          }
+        });
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        nodes.forEach(n => { n.nodeValue = translateString(n.nodeValue); });
+        const scope = root.querySelectorAll ? root : document;
+        scope.querySelectorAll('[placeholder], [title], [aria-label]').forEach(el => {
+          if (el.closest('[data-i18n-skip]')) return;
+          ['placeholder', 'title', 'aria-label'].forEach(attr => {
+            if (el.hasAttribute(attr)) el.setAttribute(attr, translateString(el.getAttribute(attr)));
+          });
+        });
+        if (root.nodeType === 1 && root.hasAttribute) {
+          ['placeholder', 'title', 'aria-label'].forEach(attr => {
+            if (root.hasAttribute(attr)) root.setAttribute(attr, translateString(root.getAttribute(attr)));
+          });
+        }
+      } finally {
+        i18nApplying = false;
+      }
+    }
+    // Dynamically rendered content (inbox, log, verdicts, toasts)
+    // follows the toggle too, without each renderer opting in.
+    const i18nObserver = new MutationObserver((mutations) => {
+      if (i18nApplying) return;
+      for (const mu of mutations) {
+        mu.addedNodes.forEach(n => {
+          if (n.nodeType === 1) translateTree(n);
+          else if (n.nodeType === 3 && n.parentElement &&
+                   !n.parentElement.closest('script, style, textarea, [data-i18n-skip]')) {
+            n.nodeValue = translateString(n.nodeValue);
+          }
+        });
+        if (mu.type === 'characterData' && mu.target.parentElement &&
+            !mu.target.parentElement.closest('script, style, textarea, [data-i18n-skip]')) {
+          const next = translateString(mu.target.nodeValue);
+          if (next !== mu.target.nodeValue) {
+            i18nApplying = true;
+            mu.target.nodeValue = next;
+            i18nApplying = false;
+          }
+        }
+      }
+    });
+    function startI18nObserver() {
+      if (document.body) {
+        i18nObserver.observe(document.body,
+          { childList: true, subtree: true, characterData: true });
+      }
+    }
+
+    I18N_PAIRS.push(
+      ['Suspicious / Warning', 'Mashkook hai — ehtiyaat karain'],
+      ['High Risk / Phishing', 'Zyada khatra — ye scam lagta hai'],
+      ['High Risk / Scam', 'Zyada khatra — ye scam lagta hai'],
+      ['High Risk — likely a scam', 'Zyada khatra — ye scam lagta hai'],
+      ['Safe — looks genuine', 'Mehfooz lagta hai']
+    );
+    I18N_PAIRS.forEach(([en, ur]) => { I18N_EN_TO_UR.set(en, ur); I18N_UR_TO_EN.set(ur, en); });
     function applyLanguage() {
       const sel = document.getElementById('lang-toggle');
       if (sel) sel.value = state.lang;
       try { localStorage.setItem('shieldmail-lang', state.lang); } catch (e) {}
+      document.documentElement.lang = state.lang === 'ur' ? 'ur' : 'en';
+      // Re-render language-aware dynamic content first (verdicts,
+      // weekly summary, page title, auth pill), then translate the
+      // whole tree so every static/dynamic label follows the toggle.
+      const titleEl = document.getElementById('page-title');
+      if (titleEl) titleEl.textContent = VIEW_TITLES[state.activeView] || 'Dashboard';
+      renderWeeklySummary();
+      if (typeof updateAuthUI === 'function' && state.authResolved) updateAuthUI();
       if (state.lastResult) renderResult(state.lastResult);
       if (state.lastScamResult) renderScamResult(state.lastScamResult);
+      const scamBtnText = document.getElementById('scam-btn-text');
+      if (scamBtnText && !document.getElementById('run-scam-btn').disabled) {
+        scamBtnText.textContent = 'Check — Is It a Scam?';
+      }
+      translateTree(document.body);
+      if (typeof initDashboardCharts === 'function') initDashboardCharts();
     }
 
     async function handleScamCheck() {
       const input = document.getElementById('scam-input');
       const text = (input.value || '').trim();
-      if (!text) { showToast('Pehle message, link ya number paste karain.'); return; }
+      if (!text) { showToast(state.lang === 'ur' ? 'Pehle message, link ya number paste karain.' : 'Paste a message, link or number first.'); return; }
       const btn = document.getElementById('run-scam-btn');
       btn.disabled = true;
-      document.getElementById('scam-btn-text').textContent = 'Check ho raha hai…';
+      document.getElementById('scam-btn-text').textContent = state.lang === 'ur' ? 'Check ho raha hai…' : 'Checking…';
       try {
         const res = await fetch('/api/scam-check', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1488,7 +2075,7 @@
         showToast(err.message);
       } finally {
         btn.disabled = false;
-        document.getElementById('scam-btn-text').textContent = 'Check Karain — Scam Hai Ya Nahi?';
+        document.getElementById('scam-btn-text').textContent = state.lang === 'ur' ? 'Check Karain — Scam Hai Ya Nahi?' : 'Check — Is It a Scam?';
       }
     }
 
@@ -1553,13 +2140,22 @@
       set('weekly-scans', rows.length);
       set('weekly-threats', threats);
       set('weekly-score', score === null ? '—' : score + '/100');
+      const ur = state.lang === 'ur';
       el.textContent = rows.length
-        ? ('Pichlay 7 din mein ' + rows.length + ' checks hue, ' + threats + ' khatarnak message/email pakray gaye.')
-        : 'Abhi is haftay koi check nahi hua — koi mashkook message aaye to Scam Checker mein paste karain.';
+        ? (ur
+          ? ('Pichlay 7 din mein ' + rows.length + ' checks hue, ' + threats + ' khatarnak message/email pakray gaye.')
+          : ('In the last 7 days, ' + rows.length + ' checks ran and ' + threats + ' dangerous messages/emails were flagged.'))
+        : (ur
+          ? 'Abhi is haftay koi check nahi hua — koi mashkook message aaye to Scam Checker mein paste karain.'
+          : 'No checks yet this week — if a suspicious message arrives, paste it into the Scam Checker.');
       const tip = document.getElementById('weekly-tip');
       if (tip) tip.textContent = threats > 0
-        ? 'Tip: Jo number/message khatarnak nikla, usay block karain aur family ko warning bhejain. OTP kabhi kisi ko na batayen.'
-        : 'Tip: Bank/wallet kabhi OTP nahi maangta. Jo maangay, wo scam hai — foran block karain.';
+        ? (ur
+          ? 'Tip: Jo number/message khatarnak nikla, usay block karain aur family ko warning bhejain. OTP kabhi kisi ko na batayen.'
+          : 'Tip: Block any number/message that came back dangerous and warn your family. Never share your OTP with anyone.')
+        : (ur
+          ? 'Tip: Bank/wallet kabhi OTP nahi maangta. Jo maangay, wo scam hai — foran block karain.'
+          : 'Tip: Your bank/wallet never asks for an OTP. Anyone who does is a scammer — block them at once.');
     }
 
     // -------------------------------------------------------------
@@ -1754,13 +2350,13 @@
       const total = (safe || 0) + (susp || 0) + (blocked || 0);
       const dark = isDark();
       if (total === 0) {
-        rateDonutChart.data.labels = ['No Threat Data'];
+        rateDonutChart.data.labels = [state.lang === 'ur' ? 'Koi Khatra Data Nahi' : 'No Threat Data'];
         rateDonutChart.data.datasets[0].data = [1];
         rateDonutChart.data.datasets[0].backgroundColor = [dark ? '#1E293B' : '#E2E8F0'];
         rateDonutChart.data.datasets[0].borderWidth = 0;
         document.getElementById('donut-pct').textContent = '0%';
       } else {
-        rateDonutChart.data.labels = ['Safe Verified', 'Suspicious Warning', 'Blocked Threats'];
+        rateDonutChart.data.labels = state.lang === 'ur' ? ['Mehfooz Tasdeeq Shuda', 'Mashkook Warning', 'Rokay Gaye Khatray'] : ['Safe Verified', 'Suspicious Warning', 'Blocked Threats'];
         rateDonutChart.data.datasets[0].data = [safe || 0, susp || 0, blocked || 0];
         rateDonutChart.data.datasets[0].backgroundColor = ['#10B981', '#F59E0B', '#F43F5E'];
         rateDonutChart.data.datasets[0].borderWidth = 2;
@@ -1795,10 +2391,10 @@
       overviewChart = new Chart(oCtx, {
         type: 'line',
         data: {
-          labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+          labels: state.lang === 'ur' ? ['Peer', 'Mangal', 'Budh', 'Jumerat', 'Juma', 'Hafta', 'Itwar'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
           datasets: [
             {
-              label: 'Safe Emails',
+              label: state.lang === 'ur' ? 'Mehfooz Emails' : 'Safe Emails',
               data: [0, 0, 0, 0, 0, 0, 0],
               borderColor: '#10B981',
               backgroundColor: safeGrad,
@@ -1809,7 +2405,7 @@
               pointHoverRadius: 5
             },
             {
-              label: 'Blocked Threats',
+              label: state.lang === 'ur' ? 'Rokay Gaye Khatray' : 'Blocked Threats',
               data: [0, 0, 0, 0, 0, 0, 0],
               borderColor: '#F43F5E',
               backgroundColor: blockGrad,
@@ -1844,7 +2440,7 @@
       rateDonutChart = new Chart(rCtx, {
         type: 'doughnut',
         data: {
-          labels: ['No Threat Data'],
+          labels: [state.lang === 'ur' ? 'Koi Khatra Data Nahi' : 'No Threat Data'],
           datasets: [{
             data: [1],
             backgroundColor: [dark ? '#1E293B' : '#E2E8F0'],
@@ -1883,9 +2479,9 @@
       radarChart = new Chart(ctx, {
         type: 'radar',
         data: {
-          labels: ['Headers', 'Links/QR', 'Files', 'AI Intent', 'Domain'],
+          labels: state.lang === 'ur' ? ['Headers', 'Links/QR', 'Files', 'AI Irada', 'Domain'] : ['Headers', 'Links/QR', 'Files', 'AI Intent', 'Domain'],
           datasets: [{
-            label: 'Risk',
+            label: state.lang === 'ur' ? 'Khatra' : 'Risk',
             data: [tech, link, res.attachment_risk ? 85 : 10, ai, Math.min(100, Math.round(tech * 0.9))],
             borderColor: stroke,
             backgroundColor: fill,
@@ -2952,6 +3548,8 @@
         langSel.value = state.lang;
         langSel.addEventListener('change', () => { state.lang = langSel.value === 'ur' ? 'ur' : 'en'; applyLanguage(); });
       }
+      startI18nObserver();
+      applyLanguage();
       const scamBtn = document.getElementById('run-scam-btn');
       if (scamBtn) scamBtn.addEventListener('click', handleScamCheck);
       document.querySelectorAll('.scam-example').forEach(btn => {
