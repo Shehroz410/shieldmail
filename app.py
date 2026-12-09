@@ -20,6 +20,9 @@ from database import (
     upsert_mailbox_messages, get_mailbox_messages, get_unscanned_mailbox_message_ids,
     update_mailbox_message_risk, flag_mailbox_messages,
     get_user_allowlist, add_allowlist_entry, delete_allowlist_entry,
+    create_payment_request, get_user_payment_requests,
+    list_payment_requests, list_users_with_plans, admin_payment_stats,
+    review_payment_request,
     get_mailbox_scan_log, get_unified_scan_history,
     scan_category, normalize_timestamp, parse_timestamp,
     clear_user_mailbox_messages
@@ -172,6 +175,85 @@ def _resolve_session_user_id():
     except Exception:
         return None
     return user["id"] if user else None
+
+# ----------------- Plans, payments & admin -----------------
+PLAN_CATALOG = {
+    "free": {"id": "free", "name": "Free", "price": 0, "old_price": 0},
+    "pro": {"id": "pro", "name": "Pro", "price": 375, "old_price": 499},
+    "business": {"id": "business", "name": "Business / Family",
+                 "price": 1125, "old_price": 1499},
+}
+BANK_TRANSFER_DETAILS = {
+    "bank": "Meezan Bank",
+    "account_title": "Shehroz Sabir",
+    "account_number": "04170114877619",
+}
+DEFAULT_ADMIN_EMAILS = {"shehrozsabir410@gmail.com"}
+
+def _admin_emails() -> set:
+    raw = get_clean_env("ADMIN_EMAILS")
+    if raw:
+        return {e.strip().lower() for e in raw.split(",") if e.strip()}
+    return set(DEFAULT_ADMIN_EMAILS)
+
+def _is_admin_email(email) -> bool:
+    return bool(email) and str(email).strip().lower() in _admin_emails()
+
+def _current_user():
+    user_id = _resolve_session_user_id()
+    if not user_id:
+        return None
+    try:
+        return get_user_by_id(user_id)
+    except Exception:
+        return None
+
+def _effective_plan(user) -> str:
+    if not user:
+        return "free"
+    if _is_admin_email(user.get("email")):
+        return "admin"
+    plan = str(user.get("plan") or "free").lower()
+    if plan in ("pro", "business"):
+        expiry = parse_timestamp(user.get("plan_expires_at"))
+        from datetime import datetime, timezone
+        if expiry and expiry > datetime.now(timezone.utc):
+            return plan
+    return "free"
+
+def _public_user(user):
+    if not user:
+        return None
+    out = {k: v for k, v in dict(user).items()
+           if k not in ("password_hash", "salt")}
+    out["is_admin"] = _is_admin_email(out.get("email"))
+    out["plan"] = _effective_plan(user)
+    out["stored_plan"] = str(user.get("plan") or "free").lower()
+    out["plan_expires_at"] = normalize_timestamp(
+        user.get("plan_expires_at"))
+    out["plan_active"] = out["plan"] in ("pro", "business", "admin")
+    return out
+
+def _same_origin_ok() -> bool:
+    """CSRF guard for state-changing payment/admin POSTs.
+
+    Session cookie is SameSite=Lax; additionally reject cross-origin
+    POSTs when the browser sends an Origin that is not our host.
+    Non-browser clients (tests) send no Origin and pass.
+    """
+    origin = request.headers.get("Origin", "")
+    if not origin:
+        return True
+    try:
+        return urllib.parse.urlparse(origin).netloc == request.host
+    except Exception:
+        return False
+
+def _require_admin():
+    user = _current_user()
+    if not user or not _is_admin_email(user.get("email")):
+        return None
+    return user
 
 def _new_oauth_state(key: str) -> str:
     state = _secrets.token_urlsafe(24)
@@ -595,7 +677,7 @@ def auth_me():
 
     return jsonify({
         "logged_in": True,
-        "user": user,
+        "user": _public_user(user),
         "mailboxes_count": len(mailboxes)
     })
 
@@ -1021,8 +1103,6 @@ def scam_check():
     Signed-in checks save to the Log like manual scans (metadata only).
     """
     client_ip = request.remote_addr or "127.0.0.1"
-    if not check_rate_limit(client_ip):
-        return jsonify({"error": "Rate limit exceeded. Please wait a minute."}), 429
     data = _json_dict()
     text = _str_field(data, "text", max_len=20000)
     if text is None:
@@ -1031,21 +1111,30 @@ def scam_check():
     if not text:
         return jsonify({"error": "Please paste a message, link, or phone number."}), 400
 
-    user_id = _resolve_session_user_id()
-    if not user_id:
-        now = time.time()
-        hits = [t for t in _GUEST_SCAM_CHECKS[client_ip]
-                if now - t < GUEST_SCAM_WINDOW_SECS]
-        if len(hits) >= GUEST_SCAM_LIMIT:
-            _GUEST_SCAM_CHECKS[client_ip] = hits
-            return jsonify({
-                "error": "Free check limit reached. Please sign in for more checks, "
-                         "or wait a few minutes.",
-                "error_ur": "Muft check ki had khatam ho gayi hai. Mazeed check ke liye "
-                            "sign in karain ya kuch minute intezar karain.",
-            }), 429
-        hits.append(now)
-        _GUEST_SCAM_CHECKS[client_ip] = hits
+    user = _current_user()
+    user_id = user["id"] if user else None
+    plan = _effective_plan(user)
+    # Light plan enforcement: guest 20, free signed-in 60, paid/admin
+    # 600 checks per 10 minutes. Nothing else is paywalled.
+    limit = {"admin": 600, "business": 600, "pro": 600}.get(
+        plan, 60 if user_id else GUEST_SCAM_LIMIT)
+    if plan not in ("admin", "business", "pro") \
+            and not check_rate_limit(client_ip):
+        return jsonify({"error": "Rate limit exceeded. Please wait a minute."}), 429
+    bucket = f"user:{user_id}" if user_id else f"ip:{client_ip}"
+    now = time.time()
+    hits = [t for t in _GUEST_SCAM_CHECKS[bucket]
+            if now - t < GUEST_SCAM_WINDOW_SECS]
+    if len(hits) >= limit:
+        _GUEST_SCAM_CHECKS[bucket] = hits
+        return jsonify({
+            "error": "Free check limit reached. Please sign in for more checks, "
+                     "or wait a few minutes.",
+            "error_ur": "Muft check ki had khatam ho gayi hai. Mazeed check ke liye "
+                        "sign in karain ya kuch minute intezar karain.",
+        }), 429
+    hits.append(now)
+    _GUEST_SCAM_CHECKS[bucket] = hits
 
     result = analyze_scam_input(text, user_id=user_id)
     # Metadata only: never persist the pasted message itself.
@@ -1083,6 +1172,132 @@ def scam_check():
         except Exception:
             logger.exception("scam-check history save failed")
     return jsonify(result)
+
+# ----------------- Pricing, manual payments & admin panel -----------------
+
+@app.route("/api/plans", methods=["GET"])
+def plans_info():
+    user = _current_user()
+    payload = {
+        "success": True,
+        "plans": [PLAN_CATALOG[k] for k in ("free", "pro", "business")],
+        "discount_percent": 25,
+        "bank": BANK_TRANSFER_DETAILS,
+        "logged_in": bool(user),
+        "user": _public_user(user),
+        "my_requests": get_user_payment_requests(user["id"]) if user else [],
+    }
+    return jsonify(payload)
+
+@app.route("/api/payments/request", methods=["POST"])
+def submit_payment_request():
+    if not _same_origin_ok():
+        return jsonify({"success": False, "error": "Cross-origin request rejected."}), 403
+    user = _current_user()
+    if not user:
+        return jsonify({"success": False,
+                        "error": "Sign in before submitting a payment request.",
+                        "error_ur": "Payment request bhejne se pehle sign in karain."}), 401
+    client_ip = request.remote_addr or "127.0.0.1"
+    if _auth_rate_limited(f"payment:{user['id']}:{client_ip}",
+                          limit=10, window=3600):
+        return jsonify({"success": False,
+                        "error": "Too many payment requests. Please wait and try again."}), 429
+    data = _json_dict()
+    plan = _str_field(data, "plan", max_len=32)
+    sender_name = _str_field(data, "sender_name", max_len=100)
+    transaction_id = _str_field(data, "transaction_id", max_len=100)
+    note = _str_field(data, "note", max_len=500)
+    if None in (plan, sender_name, transaction_id, note):
+        return jsonify({"success": False, "error": "Invalid request fields."}), 400
+    plan = plan.strip().lower()
+    sender_name = sender_name.strip()
+    transaction_id = transaction_id.strip()
+    note = note.strip()
+    amount_raw = data.get("amount")
+    if isinstance(amount_raw, bool) or not isinstance(amount_raw, (int, float, str)):
+        return jsonify({"success": False, "error": "Enter the amount you transferred."}), 400
+    try:
+        amount = float(str(amount_raw).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Enter a valid amount."}), 400
+    if plan not in ("pro", "business"):
+        return jsonify({"success": False, "error": "Choose the Pro or Business / Family plan."}), 400
+    if len(sender_name) < 2:
+        return jsonify({"success": False, "error": "Enter the sender name on the bank transfer."}), 400
+    if len(transaction_id) < 3 or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9\-_/ ]*", transaction_id):
+        return jsonify({"success": False,
+                        "error": "Enter the transaction ID / reference from your bank receipt."}), 400
+    if not (0 < amount <= 100000):
+        return jsonify({"success": False, "error": "Amount must be more than Rs 0."}), 400
+    for existing in get_user_payment_requests(user["id"], limit=50):
+        if (existing.get("status") == "pending"
+                and str(existing.get("transaction_id", "")).lower()
+                == transaction_id.lower()):
+            return jsonify({"success": False,
+                            "error": "This transaction ID is already awaiting approval."}), 409
+    created = create_payment_request(
+        user["id"], plan, amount, sender_name, transaction_id, note)
+    return jsonify({
+        "success": True,
+        "message": "Payment request submitted. Your plan activates after admin approval.",
+        "message_ur": "Payment request bhej di gayi hai. Admin approve karega to plan active ho jayega.",
+        "request": created,
+        "user": _public_user(user),
+    }), 201
+
+@app.route("/api/payments/my", methods=["GET"])
+def my_payment_requests():
+    user = _current_user()
+    if not user:
+        return jsonify({"success": False, "error": "Sign in first."}), 401
+    return jsonify({"success": True, "user": _public_user(user),
+                    "requests": get_user_payment_requests(user["id"])})
+
+@app.route("/api/admin/overview", methods=["GET"])
+def admin_overview():
+    if not _require_admin():
+        return jsonify({"success": False, "error": "Admin access only."}), 403
+    users = []
+    for row in list_users_with_plans():
+        public = _public_user(row)
+        public["stored_plan"] = str(row.get("plan") or "free").lower()
+        users.append(public)
+    return jsonify({
+        "success": True,
+        "stats": admin_payment_stats(),
+        "payments": list_payment_requests(),
+        "users": users,
+        "plans": [PLAN_CATALOG[k] for k in ("free", "pro", "business")],
+    })
+
+def _admin_review(request_id, approve):
+    if not _same_origin_ok():
+        return jsonify({"success": False, "error": "Cross-origin request rejected."}), 403
+    admin = _require_admin()
+    if not admin:
+        return jsonify({"success": False, "error": "Admin access only."}), 403
+    reviewed, outcome = review_payment_request(
+        request_id, admin.get("email"), approve=approve)
+    if reviewed is None:
+        return jsonify({"success": False, "error": "Payment request not found."}), 404
+    if outcome == "conflict":
+        return jsonify({
+            "success": False,
+            "error": f"This request was already {reviewed.get('status')}.",
+            "request": reviewed}), 409
+    return jsonify({"success": True, "outcome": outcome,
+                    "request": reviewed,
+                    "stats": admin_payment_stats()})
+
+@app.route("/api/admin/payments/<int:request_id>/approve", methods=["POST"])
+def admin_approve_payment(request_id):
+    return _admin_review(request_id, approve=True)
+
+@app.route("/api/admin/payments/<int:request_id>/reject", methods=["POST"])
+def admin_reject_payment(request_id):
+    return _admin_review(request_id, approve=False)
 
 # ----------------- Live Inbox, Campaigns & Auto-Quarantine -----------------
 

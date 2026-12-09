@@ -1555,8 +1555,9 @@ class ScamCheckerTests(unittest.TestCase):
         self.assertEqual(html, (root / "templates" / "index.html").read_text())
         for marker in ['id="view-scam"', 'id="scam-input"',
                        'id="run-scam-btn"', 'id="lang-toggle"',
-                       "Roman Urdu", 'id="view-pricing"', "Rs 499",
-                       "Rs 1,499", "JazzCash/EasyPaisa se",
+                       "Roman Urdu", 'id="view-pricing"', "Rs 375",
+                       "Rs 1,125", "25% OFF", "Meezan Bank",
+                       "04170114877619", 'id="view-admin"', "Admin Panel",
                        'id="weekly-summary-text"',
                        "Ye message scam hai ya nahi",
                        "WhatsApp Warning Copy"]:
@@ -1651,9 +1652,9 @@ class ScamCheckerTests(unittest.TestCase):
                 page.evaluate("switchView('pricing')")
                 page.wait_for_timeout(300)
                 pricing = page.locator("#view-pricing").inner_text()
-                self.assertIn("Rs 499", pricing)
-                self.assertIn("Rs 1,499", pricing)
-                self.assertIn("jald aa raha hai", pricing)
+                self.assertIn("Rs 375", pricing)
+                self.assertIn("Rs 1,125", pricing)
+                self.assertIn("04170114877619", pricing)
                 self.assertFalse(
                     [e for e in errors if "Unexpected" in e], errors)
             finally:
@@ -1881,8 +1882,9 @@ class I18nToggleTests(unittest.TestCase):
         "Apne aur ghar walon ko scam se bachayen",
         "Check Karain — Scam Hai Ya Nahi",
         "Message paste karain, jawab yahan aayega",
-        "JazzCash OTP wala", "Asal bank alert", "Mashhoor",
-        "jald aa raha hai", "Muft Check Shuru Karain",
+        "JazzCash OTP wala", "Asal bank alert", "Launch offer — 25% chhoot",
+        "Bank Transfer Se Payment Karain", "Payment Request Bhejain",
+        "Muft Check Shuru Karain",
         "Sign up zaroori nahi", "Gmail Connect Karain",
         "Khatray pakray gaye", "Hifazat score",
     ]
@@ -1894,6 +1896,8 @@ class I18nToggleTests(unittest.TestCase):
         "Paste a message and the answer will appear here",
         "JazzCash OTP example", "Real bank alert",
         "Start a Free Check", "No sign-up needed",
+        "Pay by Bank Transfer", "Submit Payment Request",
+        "Launch offer — 25% off",
         "Connect Gmail", "Threats flagged", "Safety score",
     ]
 
@@ -2119,6 +2123,174 @@ class ImapAppPasswordTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200, res.get_json())
         self.assertEqual(captured["password"], "abcdefghijklmnop")
         self.assertTrue(captured["verify_only"])
+
+class AdminPaymentTests(unittest.TestCase):
+    """Admin panel + manual Meezan bank-transfer approval, 25% prices."""
+
+    @classmethod
+    def setUpClass(cls):
+        database.init_db()
+
+    def setUp(self):
+        self.client = app.test_client()
+        self.admin_client = app.test_client()
+        self.user = database.create_user(
+            email=f"pay-{uuid.uuid4().hex}@example.test",
+            auth_provider="test", name="Pay User")
+        self.admin = database.get_user_by_email(
+            "shehrozsabir410@gmail.com") or database.create_user(
+                email="shehrozsabir410@gmail.com",
+                auth_provider="test", name="Shehroz Sabir")
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = self.user["id"]
+            sess["user_email"] = self.user["email"]
+        with self.admin_client.session_transaction() as sess:
+            sess["user_id"] = self.admin["id"]
+            sess["user_email"] = self.admin["email"]
+
+    def tearDown(self):
+        database.execute_sql(
+            "DELETE FROM payment_requests WHERE user_id = ?",
+            (self.user["id"],))
+        database.execute_sql(
+            "DELETE FROM users WHERE id = ?", (self.user["id"],))
+
+    def submit(self, client=None, **over):
+        payload = {"plan": "pro", "sender_name": "Pay User",
+                   "transaction_id": f"FT{uuid.uuid4().hex[:12]}",
+                   "amount": 375, "note": ""}
+        payload.update(over)
+        return (client or self.client).post(
+            "/api/payments/request", json=payload)
+
+    def test_prices_bank_details_and_plan_state(self):
+        data = self.client.get("/api/plans").get_json()
+        prices = {p["id"]: p for p in data["plans"]}
+        self.assertEqual(prices["pro"]["price"], 375)
+        self.assertEqual(prices["pro"]["old_price"], 499)
+        self.assertEqual(prices["business"]["price"], 1125)
+        self.assertEqual(prices["business"]["old_price"], 1499)
+        self.assertEqual(data["discount_percent"], 25)
+        self.assertEqual(data["bank"]["bank"], "Meezan Bank")
+        self.assertEqual(data["bank"]["account_title"], "Shehroz Sabir")
+        self.assertEqual(data["bank"]["account_number"], "04170114877619")
+        self.assertEqual(data["user"]["plan"], "free")
+        self.assertFalse(data["user"]["is_admin"])
+        admin = self.admin_client.get("/api/auth/me").get_json()
+        self.assertTrue(admin["user"]["is_admin"])
+        self.assertEqual(admin["user"]["plan"], "admin")
+
+    def test_submit_creates_pending_and_validation(self):
+        guest = app.test_client()
+        self.assertEqual(self.submit(client=guest).status_code, 401)
+        res = self.submit()
+        self.assertEqual(res.status_code, 201, res.get_json())
+        req = res.get_json()["request"]
+        self.assertEqual(req["status"], "pending")
+        self.assertEqual(req["plan"], "pro")
+        self.assertEqual(req["amount"], 375)
+        mine = self.client.get("/api/payments/my").get_json()
+        self.assertEqual(mine["requests"][0]["id"], req["id"])
+        # Duplicate pending transaction ID is a conflict.
+        self.assertEqual(self.submit(
+            transaction_id=req["transaction_id"]).status_code, 409)
+        for bad in ({"plan": "free"}, {"sender_name": ""},
+                    {"transaction_id": "!!"}, {"amount": 0},
+                    {"amount": -5}, {"amount": "abc"},
+                    {"sender_name": 123}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.submit(**bad).status_code, 400)
+
+    def test_non_admin_forbidden_everywhere(self):
+        req = self.submit().get_json()["request"]
+        self.assertEqual(
+            self.client.get("/api/admin/overview").status_code, 403)
+        self.assertEqual(self.client.post(
+            f"/api/admin/payments/{req['id']}/approve").status_code, 403)
+        self.assertEqual(self.client.post(
+            f"/api/admin/payments/{req['id']}/reject").status_code, 403)
+        guest = app.test_client()
+        self.assertEqual(
+            guest.get("/api/admin/overview").status_code, 403)
+        # Cross-origin admin POST rejected even for the admin.
+        self.assertEqual(self.admin_client.post(
+            f"/api/admin/payments/{req['id']}/approve",
+            headers={"Origin": "https://evil.example"}).status_code, 403)
+        still = database.get_payment_request(req["id"])
+        self.assertEqual(still["status"], "pending")
+
+    def test_approve_activates_extends_and_is_idempotent(self):
+        from datetime import datetime, timezone, timedelta
+        req = self.submit().get_json()["request"]
+        res = self.admin_client.post(
+            f"/api/admin/payments/{req['id']}/approve")
+        self.assertEqual(res.status_code, 200, res.get_json())
+        self.assertEqual(res.get_json()["outcome"], "approved")
+        user = database.get_user_by_id(self.user["id"])
+        self.assertEqual(user["plan"], "pro")
+        expiry1 = database.parse_timestamp(user["plan_expires_at"])
+        self.assertGreater(
+            expiry1, datetime.now(timezone.utc) + timedelta(days=29))
+        me = self.client.get("/api/auth/me").get_json()
+        self.assertEqual(me["user"]["plan"], "pro")
+        self.assertTrue(me["user"]["plan_active"])
+        # Double-approve: no double extension.
+        again = self.admin_client.post(
+            f"/api/admin/payments/{req['id']}/approve")
+        self.assertEqual(again.get_json()["outcome"], "already_approved")
+        expiry2 = database.parse_timestamp(
+            database.get_user_by_id(self.user["id"])["plan_expires_at"])
+        self.assertEqual(expiry1, expiry2)
+        # Reject after approve conflicts; plan unchanged.
+        self.assertEqual(self.admin_client.post(
+            f"/api/admin/payments/{req['id']}/reject").status_code, 409)
+        # A second approved payment extends from current expiry (+30d).
+        req2 = self.submit(plan="business", amount=1125).get_json()["request"]
+        self.admin_client.post(f"/api/admin/payments/{req2['id']}/approve")
+        user = database.get_user_by_id(self.user["id"])
+        self.assertEqual(user["plan"], "business")
+        expiry3 = database.parse_timestamp(user["plan_expires_at"])
+        self.assertAlmostEqual(
+            (expiry3 - expiry1).total_seconds(), 30 * 86400, delta=120)
+
+    def test_reject_keeps_free_plan_and_admin_overview(self):
+        req = self.submit().get_json()["request"]
+        res = self.admin_client.post(
+            f"/api/admin/payments/{req['id']}/reject")
+        self.assertEqual(res.get_json()["outcome"], "rejected")
+        user = database.get_user_by_id(self.user["id"])
+        self.assertEqual(user["plan"] or "free", "free")
+        again = self.admin_client.post(
+            f"/api/admin/payments/{req['id']}/reject")
+        self.assertEqual(again.get_json()["outcome"], "already_rejected")
+        overview = self.admin_client.get("/api/admin/overview").get_json()
+        self.assertGreaterEqual(overview["stats"]["total_users"], 2)
+        self.assertIn("pending_payments", overview["stats"])
+        self.assertIn("approved_revenue", overview["stats"])
+        self.assertTrue(any(
+            p["id"] == req["id"] and p["user_email"] == self.user["email"]
+            for p in overview["payments"]))
+        self.assertTrue(any(
+            u["email"] == self.user["email"] for u in overview["users"]))
+
+    def test_ui_admin_hidden_and_i18n_strings(self):
+        html = (Path(__file__).parent / "index.html").read_text()
+        self.assertIn('id="nav-admin"', html)
+        self.assertIn('class="nav-btn hidden', html)
+        for marker in ("Pay by Bank Transfer",
+                       "Bank Transfer Se Payment Karain",
+                       "Submit Payment Request",
+                       "Payment Request Bhejain",
+                       "Approve bank-transfer payments",
+                       "Bank transfer payments approve karain",
+                       "Launch offer — 25% off",
+                       "Launch offer — 25% chhoot",
+                       "Family Protection — Rs 375/month",
+                       "Family Hifazat — Rs 375/month"):
+            self.assertIn(marker, html)
+        self.assertNotIn("Rs 499/month", html)
+        self.assertNotIn("payment is coming soon", html)
+
 
 if __name__ == "__main__":
     unittest.main()

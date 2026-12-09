@@ -164,6 +164,10 @@
         <button data-nav="pricing" class="nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
           <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> Pricing</span>
         </button>
+        <button id="nav-admin" data-nav="admin" class="nav-btn hidden relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition">
+          <span class="flex items-center gap-3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> Admin Panel</span>
+          <span id="nav-admin-badge" class="hidden px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">0</span>
+        </button>
       </nav>
 
       <!-- Bottom Blue Gradient Vault Card -->
@@ -213,6 +217,7 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 hidden dark:block" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
           </button>
 
+          <span id="plan-badge" class="hidden px-2.5 py-1.5 rounded-full text-[11px] font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400">Free</span>
           <!-- User Profile Pill -->
           <button id="auth-trigger" class="flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-xl bg-white dark:bg-darkCard border border-slate-200/80 dark:border-slate-800 hover:border-blue-400 transition">
             <span id="auth-avatar" class="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-xs font-bold flex items-center justify-center">?</span>
@@ -250,7 +255,7 @@
               </div>
               <div class="flex flex-col gap-2 shrink-0">
                 <button onclick="switchView('scam')" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm">Check a Scam for Free</button>
-                <button onclick="switchView('pricing')" class="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Family Protection — Rs 499/month</button>
+                <button onclick="switchView('pricing')" class="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Family Protection — Rs 375/month</button>
               </div>
             </div>
           </div>
@@ -648,32 +653,115 @@
               <button onclick="switchView('scam')" class="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-xs font-semibold transition">Start a Free Check</button>
             </div>
             <div class="soft-card bg-white dark:bg-darkCard border-2 border-blue-500 rounded-2xl p-6 space-y-4">
-              <div class="flex items-center justify-between"><h3 class="text-sm font-bold">Pro</h3><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400">Popular</span></div>
-              <p class="text-3xl font-bold font-mono">Rs 499<span class="text-xs font-medium text-slate-400"> / user / month</span></p>
+              <div class="flex items-center justify-between"><h3 class="text-sm font-bold">Pro</h3><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">25% OFF</span></div>
+              <p class="text-3xl font-bold font-mono">Rs 375<span class="text-xs font-medium text-slate-400"> / user / month</span></p>
+              <p class="text-xs text-slate-400"><span class="line-through">Rs 499</span> Launch offer — 25% off</p>
               <ul class="text-xs text-slate-500 dark:text-slate-400 space-y-2">
                 <li>Live Gmail inbox protection — a risk score for every email</li>
                 <li>Higher Scam Checker limit, with checks saved in your Log</li>
                 <li>Trusted sender allowlist (your bank/wallet)</li>
                 <li>Weekly safety summary and threat alerts on your dashboard</li>
               </ul>
-              <button onclick="openMailboxModal()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">Connect Gmail</button>
+              <button onclick="selectPlan('pro')" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">Buy Pro — Rs 375</button>
             </div>
             <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-6 space-y-4">
-              <h3 class="text-sm font-bold">Business / Family</h3>
-              <p class="text-3xl font-bold font-mono">Rs 1,499<span class="text-xs font-medium text-slate-400"> / month</span></p>
+              <div class="flex items-center justify-between"><h3 class="text-sm font-bold">Business / Family</h3><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">25% OFF</span></div>
+              <p class="text-3xl font-bold font-mono">Rs 1,125<span class="text-xs font-medium text-slate-400"> / month</span></p>
+              <p class="text-xs text-slate-400"><span class="line-through">Rs 1,499</span> Launch offer — 25% off</p>
               <ul class="text-xs text-slate-500 dark:text-slate-400 space-y-2">
                 <li>Multiple mailboxes in one account</li>
                 <li>Scam Checker warning sharing for the whole family</li>
                 <li>Allowlist/blacklist and rules control</li>
                 <li>Separate accounts for family members — coming soon</li>
               </ul>
-              <button onclick="openMailboxModal()" class="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Get Started</button>
+              <button onclick="selectPlan('business')" class="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Buy Business / Family — Rs 1,125</button>
             </div>
           </div>
-          <p class="text-center text-[11px] text-slate-400">
-            JazzCash/EasyPaisa payment is coming soon. To get Pro/Business now, sign up and connect Gmail;
-            online payment is not live yet and no money is taken here.
-          </p>
+          <div id="payment-card" class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6 space-y-5">
+            <div>
+              <h3 class="text-base font-bold text-slate-900 dark:text-white">Pay by Bank Transfer</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Transfer the plan amount to this account, then submit the transaction details below. Your plan activates after admin approval.</p>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div class="rounded-2xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 p-4 space-y-3 text-sm">
+                <div class="flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Bank</span><span class="font-semibold">Meezan Bank</span></div>
+                <div class="flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Account Title</span><span class="font-semibold">Shehroz Sabir</span></div>
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-xs text-slate-500 dark:text-slate-400">Account Number</span>
+                  <span class="flex items-center gap-2"><span id="bank-account-number" class="font-mono font-semibold" data-i18n-skip>04170114877619</span>
+                  <button type="button" onclick="copyBankAccount()" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold transition">Copy</button></span>
+                </div>
+                <ol class="text-xs text-slate-500 dark:text-slate-400 space-y-1.5 list-decimal list-inside pt-1">
+                  <li>Transfer Rs 375 for Pro or Rs 1,125 for Business / Family.</li>
+                  <li>Save the transaction ID / reference from your receipt.</li>
+                  <li>Submit the form — approval usually activates your plan for 30 days.</li>
+                </ol>
+                <div id="my-plan-status" class="rounded-xl bg-blue-500/10 text-blue-700 dark:text-blue-300 text-xs font-medium px-3 py-2.5">Sign in to see your current plan.</div>
+                <div id="my-payment-requests" class="space-y-2"></div>
+              </div>
+              <form id="payment-form" class="space-y-3">
+                <div>
+                  <label for="pay-plan" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Plan</label>
+                  <select id="pay-plan" class="w-full px-3 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500">
+                    <option value="pro">Pro — Rs 375 / month</option>
+                    <option value="business">Business / Family — Rs 1,125 / month</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="pay-sender" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Sender Name</label>
+                  <input id="pay-sender" type="text" maxlength="100" placeholder="Name on the sending account" class="w-full px-3 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500" />
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label for="pay-txn" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Transaction ID / Reference</label>
+                    <input id="pay-txn" type="text" maxlength="100" placeholder="e.g. FT26123456789" class="w-full px-3 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
+                  </div>
+                  <div>
+                    <label for="pay-amount" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Amount Transferred (Rs)</label>
+                    <input id="pay-amount" type="number" min="1" max="100000" step="1" value="375" class="w-full px-3 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500 font-mono" />
+                  </div>
+                </div>
+                <div>
+                  <label for="pay-note" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Note (Optional)</label>
+                  <input id="pay-note" type="text" maxlength="500" placeholder="Anything the admin should know" class="w-full px-3 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500" />
+                </div>
+                <button id="pay-submit-btn" type="submit" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition">Submit Payment Request</button>
+                <p class="text-[11px] text-slate-400">Payment is verified manually against the bank receipt. Never share your OTP or bank password with anyone.</p>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: ADMIN PANEL (admin accounts only) -->
+        <section id="view-admin" class="view-section hidden fade-up space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900 dark:text-white">Admin Panel</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Approve bank-transfer payments and manage user plans.</p>
+            </div>
+            <button onclick="loadAdmin()" class="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-semibold transition">Refresh</button>
+          </div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-4"><p class="text-xs text-slate-500 dark:text-slate-400">Total Users</p><p id="admin-stat-users" class="text-2xl font-bold font-mono mt-1">0</p></div>
+            <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-4"><p class="text-xs text-slate-500 dark:text-slate-400">Pending Payments</p><p id="admin-stat-pending" class="text-2xl font-bold font-mono mt-1 text-amber-600 dark:text-amber-400">0</p></div>
+            <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-4"><p class="text-xs text-slate-500 dark:text-slate-400">Active Paid Plans</p><p id="admin-stat-active" class="text-2xl font-bold font-mono mt-1 text-emerald-600 dark:text-emerald-400">0</p></div>
+            <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-4"><p class="text-xs text-slate-500 dark:text-slate-400">Approved Revenue</p><p id="admin-stat-revenue" class="text-2xl font-bold font-mono mt-1">Rs 0</p></div>
+          </div>
+          <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6">
+            <h3 class="text-base font-bold text-slate-900 dark:text-white mb-4">Payment Requests</h3>
+            <div id="admin-payments" class="space-y-3"></div>
+          </div>
+          <div class="soft-card bg-white dark:bg-darkCard border border-slate-200/70 dark:border-slate-800/80 rounded-2xl p-5 sm:p-6">
+            <h3 class="text-base font-bold text-slate-900 dark:text-white mb-4">Users &amp; Plans</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead><tr class="text-slate-400 font-medium border-b border-slate-100 dark:border-slate-800">
+                  <th class="pb-3 pr-3">User</th><th class="pb-3 pr-3">Plan</th><th class="pb-3 pr-3">Expires</th><th class="pb-3">Joined</th>
+                </tr></thead>
+                <tbody id="admin-users" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+              </table>
+            </div>
+          </div>
         </section>
 
         <!-- VIEW 3: LIVE INBOX -->
@@ -1017,7 +1105,8 @@
       history: 'Reports & Audit Log',
       security: 'Data Security & Rules',
       scam: 'Scam Checker',
-      pricing: 'Pricing'
+      pricing: 'Pricing',
+      admin: 'Admin Panel'
     };
 
     // Clean application state backed 100% by live APIs
@@ -1532,6 +1621,7 @@
       ['Reports & Log', 'Reports aur Log'],
       ['Data Security', 'Data Hifazat'],
       ['Pricing', 'Qeematein'],
+      ['Admin Panel', 'Admin Panel'],
       ['Gmail OAuth + IMAP SSL encrypted with AES-256', 'Gmail OAuth + IMAP SSL, AES-256 se mehfooz'],
       ['+ Connect Mailbox', '+ Mailbox Connect Karain'],
       ['Scan Email', 'Email Scan Karain'],
@@ -1552,7 +1642,7 @@
        'Aam aadmi email nahi kholta — scam WhatsApp aur SMS par aata hai: JazzCash/EasyPaisa block ki dhamki, BISP inaam, parcel fee, ya ghar walon ke naam par paisay. Koi bhi message, link ya number paste karain, ShieldMail foran batayega ke khatra hai ya nahi — sign up ke baghair, muft.'],
       ['Example scam messages:', 'Scam message ki misalein:'],
       ['Check a Scam for Free', 'Muft Scam Check Karain'],
-      ['Family Protection — Rs 499/month', 'Family Hifazat — Rs 499/month'],
+      ['Family Protection — Rs 375/month', 'Family Hifazat — Rs 375/month'],
       // Weekly summary
       ["This Week's Safety Summary", 'Is Haftay Ki Safety Summary'],
       ['Loading your last 7 days…', 'Pichlay 7 din load ho rahe hain…'],
@@ -1702,8 +1792,61 @@
       ['Allowlist/blacklist and rules control', 'Allowlist/blacklist aur rules control'],
       ['Separate accounts for family members — coming soon', 'Family members ke alag accounts — jald aa raha hai'],
       ['Get Started', 'Shuru Karain'],
-      ['JazzCash/EasyPaisa payment is coming soon. To get Pro/Business now, sign up and connect Gmail; online payment is not live yet and no money is taken here.',
-       'Payment JazzCash/EasyPaisa se — jald aa raha hai. Abhi Pro/Business lene ke liye sign up kar ke Gmail connect karain; online payment abhi live nahi hai, koi paisay yahan nahi kat-te.'],
+
+      ['Launch offer — 25% off', 'Launch offer — 25% chhoot'],
+      ['Buy Pro — Rs 375', 'Pro Kharidain — Rs 375'],
+      ['Buy Business / Family — Rs 1,125', 'Business / Family Kharidain — Rs 1,125'],
+      ['Pay by Bank Transfer', 'Bank Transfer Se Payment Karain'],
+      ['Transfer the plan amount to this account, then submit the transaction details below. Your plan activates after admin approval.',
+       'Plan ki raqam is account mein transfer karain, phir neeche transaction ki tafseel bhejain. Admin approve karega to aap ka plan active ho jayega.'],
+      ['Bank', 'Bank'], ['Account Title', 'Account Title'],
+      ['Account Number', 'Account Number'],
+      ['Transfer Rs 375 for Pro or Rs 1,125 for Business / Family.',
+       'Pro ke liye Rs 375 ya Business / Family ke liye Rs 1,125 transfer karain.'],
+      ['Save the transaction ID / reference from your receipt.',
+       'Apni receipt se transaction ID / reference mehfooz kar lain.'],
+      ['Submit the form — approval usually activates your plan for 30 days.',
+       'Form bhejain — approval se aap ka plan 30 din ke liye active ho jata hai.'],
+      ['Sign in to see your current plan.', 'Apna mojooda plan dekhne ke liye sign in karain.'],
+      ['Plan', 'Plan'],
+      ['Pro — Rs 375 / month', 'Pro — Rs 375 / mahina'],
+      ['Business / Family — Rs 1,125 / month', 'Business / Family — Rs 1,125 / mahina'],
+      ['Sender Name', 'Bhejne Walay Ka Naam'],
+      ['Name on the sending account', 'Bhejne walay account par naam'],
+      ['Transaction ID / Reference', 'Transaction ID / Reference'],
+      ['Amount Transferred (Rs)', 'Transfer Ki Gayi Raqam (Rs)'],
+      ['Note (Optional)', 'Note (Ikhtiyari)'],
+      ['Anything the admin should know', 'Jo admin ko maloom hona chahiye'],
+      ['Submit Payment Request', 'Payment Request Bhejain'],
+      ['Submitting…', 'Bheja ja raha hai…'],
+      ['Payment is verified manually against the bank receipt. Never share your OTP or bank password with anyone.',
+       'Payment bank receipt se khud check ki jati hai. Apna OTP ya bank password kabhi kisi ko na batayen.'],
+      ['Account number copied.', 'Account number copy ho gaya.'],
+      ['Sign in first to buy a plan.', 'Plan kharidne ke liye pehle sign in karain.'],
+      ['Payment request submitted. Your plan activates after admin approval.',
+       'Payment request bhej di gayi hai. Admin approve karega to plan active ho jayega.'],
+      ['Could not submit payment request.', 'Payment request nahi bheji ja saki.'],
+      ['Your payment requests', 'Aap ki payment requests'],
+      ['No payment requests yet.', 'Abhi koi payment request nahi hai.'],
+      ['Pending', 'Intezar Mein'], ['Approved', 'Approve Ho Gayi'],
+      ['Rejected', 'Reject Ho Gayi'],
+      ['Current plan', 'Mojooda plan'], ['Expires', 'Khatam Hoga'],
+      ['Approve bank-transfer payments and manage user plans.',
+       'Bank transfer payments approve karain aur user plans sambhalain.'],
+      ['Refresh', 'Refresh Karain'],
+      ['Total Users', 'Kul Users'], ['Pending Payments', 'Intezar Wali Payments'],
+      ['Active Paid Plans', 'Active Paid Plans'],
+      ['Approved Revenue', 'Approve Shuda Aamdani'],
+      ['Payment Requests', 'Payment Requests'],
+      ['Users & Plans', 'Users aur Plans'],
+      ['User', 'User'], ['Joined', 'Shamil Hua'],
+      ['Approve', 'Approve Karain'], ['Reject', 'Reject Karain'],
+      ['No payment requests yet. New requests will appear here.',
+       'Abhi koi payment request nahi hai. Nayi requests yahan aayengi.'],
+      ['Admin access only.', 'Sirf admin ke liye hai.'],
+      ['Payment approved — plan activated.', 'Payment approve ho gayi — plan active ho gaya.'],
+      ['Payment rejected.', 'Payment reject ho gayi.'],
+      ['Could not update payment request.', 'Payment request update nahi ho saki.'],
       // Inbox
       ['Mailbox:', 'Mailbox:'],
       ['Checking…', 'Check ho raha hai…'],
@@ -2043,6 +2186,8 @@
       if (typeof updateAuthUI === 'function' && state.authResolved) updateAuthUI();
       if (state.lastResult) renderResult(state.lastResult);
       if (state.lastScamResult) renderScamResult(state.lastScamResult);
+      if (state.activeView === 'pricing') loadBilling();
+      if (state.activeView === 'admin') loadAdmin();
       const scamBtnText = document.getElementById('scam-btn-text');
       if (scamBtnText && !document.getElementById('run-scam-btn').disabled) {
         scamBtnText.textContent = 'Check — Is It a Scam?';
@@ -2158,6 +2303,188 @@
           : 'Tip: Your bank/wallet never asks for an OTP. Anyone who does is a scammer — block them at once.');
     }
 
+
+    // -------------------------------------------------------------
+    // PRICING, BANK-TRANSFER PAYMENTS & ADMIN PANEL
+    // -------------------------------------------------------------
+    const PLAN_PRICES = { pro: 375, business: 1125 };
+    function planLabel(plan) {
+      return { admin: 'Admin', business: 'Business / Family',
+               pro: 'Pro', free: 'Free' }[plan] || 'Free';
+    }
+    function fmtDate(value) {
+      if (!value) return '—';
+      const d = new Date(value);
+      return isNaN(d) ? String(value) : d.toLocaleDateString(
+        state.lang === 'ur' ? 'en-GB' : 'en-GB',
+        { day: 'numeric', month: 'short', year: 'numeric' });
+    }
+    function statusBadge(status) {
+      const cls = status === 'approved'
+        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+        : status === 'rejected'
+          ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400';
+      const label = status === 'approved' ? 'Approved'
+        : status === 'rejected' ? 'Rejected' : 'Pending';
+      return '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ' + cls + '">' + label + '</span>';
+    }
+    window.copyBankAccount = function() {
+      const num = document.getElementById('bank-account-number').textContent.trim();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(num)
+          .then(() => showToast(state.lang === 'ur' ? 'Account number copy ho gaya.' : 'Account number copied.'))
+          .catch(() => showToast(num));
+      } else { showToast(num); }
+    };
+    window.selectPlan = function(plan) {
+      const sel = document.getElementById('pay-plan');
+      if (sel) sel.value = plan;
+      const amount = document.getElementById('pay-amount');
+      if (amount) amount.value = PLAN_PRICES[plan] || '';
+      switchView('pricing');
+      const card = document.getElementById('payment-card');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!state.user) {
+        showToast(state.lang === 'ur' ? 'Plan kharidne ke liye pehle sign in karain.' : 'Sign in first to buy a plan.');
+        if (typeof openMailboxModal === 'function') openMailboxModal();
+      }
+    };
+    function renderBilling(data) {
+      const statusEl = document.getElementById('my-plan-status');
+      const listEl = document.getElementById('my-payment-requests');
+      if (!statusEl || !listEl) return;
+      const ur = state.lang === 'ur';
+      if (!data || !data.logged_in || !data.user) {
+        statusEl.textContent = ur ? 'Apna mojooda plan dekhne ke liye sign in karain.' : 'Sign in to see your current plan.';
+        listEl.innerHTML = '';
+        return;
+      }
+      state.user = data.user;
+      updateAuthUI();
+      const plan = data.user.plan || 'free';
+      statusEl.textContent = (ur ? 'Mojooda plan: ' : 'Current plan: ') + planLabel(plan) +
+        (data.user.plan_expires_at && plan !== 'admin'
+          ? (ur ? ' · Khatam Hoga: ' : ' · Expires: ') + fmtDate(data.user.plan_expires_at) : '');
+      const reqs = data.my_requests || data.requests || [];
+      listEl.innerHTML = '<p class="text-xs font-semibold text-slate-700 dark:text-slate-200">' +
+        (ur ? 'Aap ki payment requests' : 'Your payment requests') + '</p>' +
+        (reqs.length ? reqs.map(r =>
+          '<div class="flex items-center justify-between gap-3 rounded-xl bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs">' +
+          '<span><span class="font-semibold">' + escapeHtml(planLabel(r.plan)) + '</span> · Rs ' +
+          escapeHtml(String(r.amount)) + ' · <span class="font-mono">' + escapeHtml(r.transaction_id || '') +
+          '</span><br><span class="text-slate-400">' + escapeHtml(fmtDate(r.created_at)) + '</span></span>' +
+          statusBadge(r.status) + '</div>').join('')
+        : '<p class="text-xs text-slate-400">' + (ur ? 'Abhi koi payment request nahi hai.' : 'No payment requests yet.') + '</p>');
+      translateTree(listEl);
+    }
+    async function loadBilling() {
+      try {
+        const res = await fetch('/api/plans', { cache: 'no-store' });
+        if (res.ok) renderBilling(await res.json());
+      } catch (e) {}
+    }
+    async function submitPaymentRequest(event) {
+      event.preventDefault();
+      if (!state.user) {
+        showToast(state.lang === 'ur' ? 'Plan kharidne ke liye pehle sign in karain.' : 'Sign in first to buy a plan.');
+        if (typeof openMailboxModal === 'function') openMailboxModal();
+        return;
+      }
+      const btn = document.getElementById('pay-submit-btn');
+      btn.disabled = true;
+      const original = btn.textContent;
+      btn.textContent = state.lang === 'ur' ? 'Bheja ja raha hai…' : 'Submitting…';
+      try {
+        const res = await fetch('/api/payments/request', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            plan: document.getElementById('pay-plan').value,
+            sender_name: document.getElementById('pay-sender').value,
+            transaction_id: document.getElementById('pay-txn').value,
+            amount: Number(document.getElementById('pay-amount').value),
+            note: document.getElementById('pay-note').value
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((state.lang === 'ur' && data.error_ur) || data.error || 'Could not submit payment request.');
+        showToast(state.lang === 'ur' ? data.message_ur : data.message);
+        document.getElementById('pay-txn').value = '';
+        document.getElementById('pay-note').value = '';
+        await loadBilling();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = original;
+      }
+    }
+    window.loadAdmin = async function() {
+      const box = document.getElementById('admin-payments');
+      if (!box) return;
+      try {
+        const res = await fetch('/api/admin/overview', { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          box.innerHTML = '<p class="text-xs text-rose-600 dark:text-rose-400">' +
+            escapeHtml(data.error || 'Admin access only.') + '</p>';
+          return;
+        }
+        document.getElementById('admin-stat-users').textContent = data.stats.total_users;
+        document.getElementById('admin-stat-pending').textContent = data.stats.pending_payments;
+        document.getElementById('admin-stat-active').textContent = data.stats.active_paid_plans;
+        document.getElementById('admin-stat-revenue').textContent =
+          'Rs ' + Number(data.stats.approved_revenue || 0).toLocaleString('en-PK');
+        const badge = document.getElementById('nav-admin-badge');
+        if (badge) {
+          badge.textContent = data.stats.pending_payments;
+          badge.classList.toggle('hidden', !data.stats.pending_payments);
+        }
+        box.innerHTML = data.payments.length ? data.payments.map(r =>
+          '<div class="rounded-2xl bg-slate-50 dark:bg-darkBg border border-slate-200 dark:border-slate-700 p-4 text-xs space-y-2">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+          '<span class="font-semibold text-slate-900 dark:text-white">' + escapeHtml(r.user_name || '') +
+          ' <span class="font-mono font-normal text-slate-500">' + escapeHtml(r.user_email || '') + '</span></span>' +
+          statusBadge(r.status) + '</div>' +
+          '<div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-slate-500 dark:text-slate-400">' +
+          '<span>Plan<br><span class="font-semibold text-slate-800 dark:text-slate-100">' + escapeHtml(planLabel(r.plan)) + '</span></span>' +
+          '<span>Amount Transferred (Rs)<br><span class="font-semibold text-slate-800 dark:text-slate-100">Rs ' + escapeHtml(String(r.amount)) + '</span></span>' +
+          '<span>Sender Name<br><span class="font-semibold text-slate-800 dark:text-slate-100">' + escapeHtml(r.sender_name || '') + '</span></span>' +
+          '<span>Transaction ID / Reference<br><span class="font-mono font-semibold text-slate-800 dark:text-slate-100">' + escapeHtml(r.transaction_id || '') + '</span></span></div>' +
+          (r.note ? '<p class="text-slate-500 dark:text-slate-400">' + escapeHtml(r.note) + '</p>' : '') +
+          '<div class="flex flex-wrap items-center justify-between gap-2"><span class="text-slate-400">' +
+          escapeHtml(fmtDate(r.created_at)) + '</span>' +
+          (r.status === 'pending'
+            ? '<span class="flex gap-2"><button onclick="reviewPayment(' + Number(r.id) + ', true)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition">Approve</button>' +
+              '<button onclick="reviewPayment(' + Number(r.id) + ', false)" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold transition">Reject</button></span>'
+            : '') + '</div></div>').join('')
+          : '<p class="text-xs text-slate-400">No payment requests yet. New requests will appear here.</p>';
+        document.getElementById('admin-users').innerHTML = data.users.map(u =>
+          '<tr><td class="py-2.5 pr-3"><span class="font-medium text-slate-900 dark:text-white">' +
+          escapeHtml(u.name || '') + '</span><br><span class="font-mono text-slate-400">' +
+          escapeHtml(u.email || '') + '</span></td><td class="py-2.5 pr-3 font-semibold">' +
+          escapeHtml(planLabel(u.plan)) + '</td><td class="py-2.5 pr-3">' +
+          escapeHtml(fmtDate(u.plan_expires_at)) + '</td><td class="py-2.5">' +
+          escapeHtml(fmtDate(u.created_at)) + '</td></tr>').join('');
+        translateTree(document.getElementById('view-admin'));
+      } catch (e) {
+        box.innerHTML = '<p class="text-xs text-rose-600 dark:text-rose-400">Could not update payment request.</p>';
+      }
+    };
+    window.reviewPayment = async function(id, approve) {
+      try {
+        const res = await fetch('/api/admin/payments/' + id + '/' +
+          (approve ? 'approve' : 'reject'), { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Could not update payment request.');
+        showToast(state.lang === 'ur'
+          ? (approve ? 'Payment approve ho gayi — plan active ho gaya.' : 'Payment reject ho gayi.')
+          : (approve ? 'Payment approved — plan activated.' : 'Payment rejected.'));
+        await loadAdmin();
+        await loadBilling();
+      } catch (err) { showToast(err.message); }
+    };
+
     // -------------------------------------------------------------
     // NAVIGATION & VIEWS
     // -------------------------------------------------------------
@@ -2188,6 +2515,8 @@
         refreshHistoryAndStats();
       }
       if (view === 'inbox') loadInbox();
+      if (view === 'pricing') loadBilling();
+      if (view === 'admin') loadAdmin();
       if (view === 'security') loadBlacklist();
       if (view === 'scanner' && state.lastResult) {
         setTimeout(() => renderRadarChart(state.lastResult), 60);
@@ -2295,6 +2624,16 @@
         labelEl.textContent = 'Loading…';
         sublabelEl.textContent = 'Checking session…';
         return;
+      }
+      const planBadge = document.getElementById('plan-badge');
+      const adminNav = document.getElementById('nav-admin');
+      if (planBadge) {
+        planBadge.classList.toggle('hidden', !state.user);
+        if (state.user) planBadge.textContent = planLabel(state.user.plan || 'free');
+      }
+      if (adminNav) {
+        adminNav.classList.toggle('hidden', !(state.user && state.user.is_admin));
+        adminNav.classList.toggle('flex', !!(state.user && state.user.is_admin));
       }
       if (state.user) {
         const initial = (state.user.name || state.user.email || 'S')[0].toUpperCase();
@@ -3557,6 +3896,12 @@
           document.getElementById('scam-input').value = btn.dataset.example || '';
           handleScamCheck();
         });
+      });
+      const payForm = document.getElementById('payment-form');
+      if (payForm) payForm.addEventListener('submit', submitPaymentRequest);
+      const payPlan = document.getElementById('pay-plan');
+      if (payPlan) payPlan.addEventListener('change', () => {
+        document.getElementById('pay-amount').value = PLAN_PRICES[payPlan.value] || '';
       });
       const shareBtn = document.getElementById('share-warning-btn');
       if (shareBtn) shareBtn.addEventListener('click', () => copyShareWarning(state.lastResult));

@@ -5,7 +5,7 @@ import hashlib
 import binascii
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from config import Config
@@ -351,6 +351,24 @@ def init_db():
     )
     """)
 
+    # 8. Manual bank-transfer payment requests (admin-approved plans)
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS payment_requests (
+        id {id_type},
+        user_id INTEGER NOT NULL,
+        plan TEXT NOT NULL,
+        amount REAL NOT NULL,
+        sender_name TEXT NOT NULL,
+        transaction_id TEXT NOT NULL,
+        note TEXT DEFAULT '',
+        status TEXT DEFAULT 'pending',
+        created_at {timestamp_type},
+        reviewed_at TEXT,
+        reviewed_by TEXT,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+    """)
+
     # Schema migrations for backward compatibility
     add_col = "ADD COLUMN IF NOT EXISTS" if is_pg else "ADD COLUMN"
     migrations = [
@@ -362,6 +380,8 @@ def init_db():
         ("users", f"ALTER TABLE users {add_col} google_id TEXT"),
         ("users", f"ALTER TABLE users {add_col} auth_provider TEXT DEFAULT 'local'"),
         ("users", f"ALTER TABLE users {add_col} last_login {timestamp_type}"),
+        ("users", f"ALTER TABLE users {add_col} plan TEXT DEFAULT 'free'"),
+        ("users", f"ALTER TABLE users {add_col} plan_expires_at TEXT"),
         ("user_mailboxes", f"ALTER TABLE user_mailboxes {add_col} last_sync_status TEXT"),
         ("user_mailboxes", f"ALTER TABLE user_mailboxes {add_col} last_sync_count INTEGER DEFAULT 0"),
         ("user_mailboxes", f"ALTER TABLE user_mailboxes {add_col} last_sync_error TEXT"),
@@ -498,7 +518,7 @@ def get_user_by_email(email: str) -> dict:
 
 def get_user_by_id(user_id: int) -> dict:
     return execute_sql(
-        "SELECT id, username, email, name, avatar_url, google_id, auth_provider, role, created_at, last_login FROM users WHERE id = ?",
+        "SELECT id, username, email, name, avatar_url, google_id, auth_provider, role, created_at, last_login, plan, plan_expires_at FROM users WHERE id = ?",
         (user_id,), fetchone=True
     )
 
@@ -523,6 +543,153 @@ def get_or_create_google_user(email: str, google_id: str, name: str, avatar_url:
 
 def update_user_last_login(user_id: int):
     execute_sql("UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?", (user_id,))
+
+# ----------------- Plans & Manual Payment Requests -----------------
+
+def _payment_row(row):
+    if not row:
+        return None
+    row = dict(row)
+    for field in ("created_at", "reviewed_at"):
+        row[field] = normalize_timestamp(row.get(field))
+    if row.get("amount") is not None:
+        amount = float(row["amount"])
+        row["amount"] = int(amount) if amount.is_integer() else amount
+    return row
+
+def create_payment_request(user_id, plan, amount, sender_name,
+                           transaction_id, note=""):
+    request_id = execute_sql(
+        """INSERT INTO payment_requests
+           (user_id, plan, amount, sender_name, transaction_id, note, status)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending')""",
+        (user_id, plan, amount, sender_name, transaction_id, note),
+        return_lastrowid=True)
+    return get_payment_request(request_id)
+
+def get_payment_request(request_id):
+    row = execute_sql(
+        """SELECT pr.*, u.email AS user_email, u.name AS user_name
+           FROM payment_requests pr JOIN users u ON u.id = pr.user_id
+           WHERE pr.id = ?""", (request_id,), fetchone=True)
+    return _payment_row(row)
+
+def get_user_payment_requests(user_id, limit=20):
+    rows = execute_sql(
+        """SELECT pr.*, u.email AS user_email, u.name AS user_name
+           FROM payment_requests pr JOIN users u ON u.id = pr.user_id
+           WHERE pr.user_id = ? ORDER BY pr.id DESC LIMIT ?""",
+        (user_id, int(limit)), fetchall=True) or []
+    return [_payment_row(r) for r in rows]
+
+def list_payment_requests(limit=200):
+    rows = execute_sql(
+        """SELECT pr.*, u.email AS user_email, u.name AS user_name
+           FROM payment_requests pr JOIN users u ON u.id = pr.user_id
+           ORDER BY CASE pr.status WHEN 'pending' THEN 0 ELSE 1 END,
+                    pr.id DESC LIMIT ?""",
+        (int(limit),), fetchall=True) or []
+    return [_payment_row(r) for r in rows]
+
+def list_users_with_plans(limit=500):
+    rows = execute_sql(
+        """SELECT id, email, name, role, auth_provider, created_at,
+                  last_login, plan, plan_expires_at
+           FROM users ORDER BY id DESC LIMIT ?""",
+        (int(limit),), fetchall=True) or []
+    for row in rows:
+        for field in ("created_at", "last_login", "plan_expires_at"):
+            row[field] = normalize_timestamp(row.get(field))
+        row["plan"] = row.get("plan") or "free"
+    return rows
+
+def admin_payment_stats():
+    users = list_users_with_plans(limit=100000)
+    payments = list_payment_requests(limit=100000)
+    now = datetime.now(timezone.utc)
+    active_paid = 0
+    for user in users:
+        expiry = parse_timestamp(user.get("plan_expires_at"))
+        if (user.get("plan") in ("pro", "business")
+                and expiry and expiry > now):
+            active_paid += 1
+    return {
+        "total_users": len(users),
+        "pending_payments": sum(
+            1 for p in payments if p.get("status") == "pending"),
+        "active_paid_plans": active_paid,
+        "approved_revenue": sum(
+            float(p.get("amount") or 0) for p in payments
+            if p.get("status") == "approved"),
+    }
+
+def review_payment_request(request_id, admin_email, approve=True):
+    """Approve/reject once, atomically. Returns (request, outcome).
+
+    outcome: 'approved'/'rejected' when this call transitioned the
+    request, 'already_approved'/'already_rejected' for idempotent
+    repeats, 'conflict' when the opposite decision already happened,
+    or None when the request does not exist. Approving extends the
+    user's plan by 30 days from max(now, current expiry).
+    """
+    conn = get_db_connection()
+    is_pg = hasattr(conn, "cursor_factory")
+    ph = "%s" if is_pg else "?"
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            f"SELECT * FROM payment_requests WHERE id = {ph}",
+            (request_id,))
+        row = cursor.fetchone()
+        if not row:
+            conn.rollback()
+            return None, None
+        req = dict(row)
+        status = req.get("status") or "pending"
+        wanted = "approved" if approve else "rejected"
+        if status == wanted:
+            conn.rollback()
+            return get_payment_request(request_id), f"already_{wanted}"
+        if status != "pending":
+            conn.rollback()
+            return get_payment_request(request_id), "conflict"
+        reviewed_at = utc_now_iso()
+        cursor.execute(
+            f"""UPDATE payment_requests
+                SET status = {ph}, reviewed_at = {ph}, reviewed_by = {ph}
+                WHERE id = {ph} AND status = 'pending'""",
+            (wanted, reviewed_at, admin_email, request_id))
+        if cursor.rowcount != 1:
+            conn.rollback()
+            current = get_payment_request(request_id)
+            if current and current.get("status") == wanted:
+                return current, f"already_{wanted}"
+            return current, "conflict"
+        if approve:
+            cursor.execute(
+                f"SELECT plan, plan_expires_at FROM users WHERE id = {ph}",
+                (req["user_id"],))
+            user = dict(cursor.fetchone() or {})
+            now = datetime.now(timezone.utc)
+            current_expiry = parse_timestamp(user.get("plan_expires_at"))
+            base = current_expiry if current_expiry and current_expiry > now else now
+            new_expiry = (base + timedelta(days=30)).isoformat().replace(
+                "+00:00", "Z")
+            cursor.execute(
+                f"""UPDATE users SET plan = {ph}, plan_expires_at = {ph}
+                    WHERE id = {ph}""",
+                (req["plan"], new_expiry, req["user_id"]))
+        conn.commit()
+        return get_payment_request(request_id), wanted
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        cursor.close()
+        conn.close()
 
 # ----------------- User Mailboxes (AES-256-GCM Envelope Encrypted) -----------------
 
