@@ -2292,5 +2292,225 @@ class AdminPaymentTests(unittest.TestCase):
         self.assertNotIn("payment is coming soon", html)
 
 
+class LogoutPersistenceTests(unittest.TestCase):
+    """2026-12-09 live bug: sign-out did not persist. Admin nav came
+    back on Pricing and a hard reload restored the full Admin session.
+    Root causes: concurrent session-modifying requests re-setting the
+    cookie after logout's delete, in-flight auth/billing responses
+    restoring cached identity, and admin UI rendering from cache."""
+
+    @classmethod
+    def setUpClass(cls):
+        database.init_db()
+
+    def setUp(self):
+        self.client = app.test_client()
+        self.admin = database.get_user_by_email(
+            "shehrozsabir410@gmail.com") or database.create_user(
+                email="shehrozsabir410@gmail.com",
+                auth_provider="test", name="Shehroz Sabir")
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = self.admin["id"]
+            sess["user_email"] = self.admin["email"]
+            sess["user_name"] = self.admin["name"]
+
+    def test_logout_clears_cookie_and_denies_admin(self):
+        me = self.client.get("/api/auth/me")
+        self.assertTrue(me.get_json()["user"]["is_admin"])
+        self.assertEqual(me.headers.get("Cache-Control"), "no-store")
+        self.assertEqual(
+            self.client.get("/api/admin/overview").status_code, 200)
+
+        out = self.client.post("/api/auth/logout")
+        self.assertEqual(out.status_code, 200)
+        cookie = out.headers.get("Set-Cookie", "")
+        self.assertIn("shieldmail_session=;", cookie)
+        self.assertIn("Max-Age=0", cookie)
+        self.assertIn("Path=/", cookie)
+        self.assertIn("Secure", cookie)
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Lax", cookie)
+        self.assertEqual(out.headers.get("Cache-Control"), "no-store")
+
+        # Reload / navigation equivalents: still guest everywhere.
+        for _ in range(2):
+            me = self.client.get("/api/auth/me").get_json()
+            self.assertFalse(me["logged_in"])
+            self.assertIsNone(me["user"])
+            plans = self.client.get("/api/plans").get_json()
+            self.assertFalse(plans["logged_in"])
+            self.assertIsNone(plans["user"])
+            self.assertEqual(
+                self.client.get("/api/admin/overview").status_code, 403)
+            self.assertEqual(
+                self.client.post(
+                    "/api/admin/payments/1/approve").status_code, 403)
+
+    def test_read_endpoints_never_reset_session_cookie(self):
+        # A session whose numeric id belongs to another instance used
+        # to be rewritten on read, emitting a full Set-Cookie that
+        # could land after logout and resurrect the session.
+        client = app.test_client()
+        with client.session_transaction() as sess:
+            sess["user_id"] = 999999
+            sess["user_email"] = self.admin["email"]
+            sess["user_name"] = self.admin["name"]
+        for path in ("/api/auth/me", "/api/plans", "/api/admin/overview"):
+            res = client.get(path)
+            self.assertNotIn("shieldmail_session=",
+                             res.headers.get("Set-Cookie", ""), path)
+            self.assertEqual(res.headers.get("Cache-Control"),
+                             "no-store", path)
+
+    def test_signin_persists_and_relogin_after_logout(self):
+        client = app.test_client()
+        email = f"logout-{uuid.uuid4().hex}@example.test"
+        # Direct creation: the register endpoint is IP-rate-limited
+        # across the whole suite.
+        database.create_user(email=email, password="password123",
+                             name="Logout User")
+        res = client.post("/api/auth/login", json={
+            "email": email, "password": "password123"})
+        self.assertEqual(res.status_code, 200, res.get_json())
+        # Session persists across requests/reload while signed in.
+        self.assertTrue(client.get("/api/auth/me").get_json()["logged_in"])
+        self.assertTrue(client.get("/api/auth/me").get_json()["logged_in"])
+        client.post("/api/auth/logout")
+        self.assertFalse(client.get("/api/auth/me").get_json()["logged_in"])
+        res = client.post("/api/auth/login", json={
+            "email": email, "password": "password123"})
+        self.assertEqual(res.status_code, 200, res.get_json())
+        self.assertTrue(client.get("/api/auth/me").get_json()["logged_in"])
+        database.execute_sql(
+            "DELETE FROM users WHERE email = ?", (email,))
+
+    def test_browser_signout_survives_navigation_reload_resurrection(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            for candidate in glob.glob(os.path.expanduser(
+                    "~/.local/lib/python*/site-packages")):
+                if candidate not in sys.path:
+                    sys.path.append(candidate)
+            try:
+                from playwright.sync_api import sync_playwright
+            except ImportError:
+                self.skipTest("playwright not available")
+        chrome = (os.environ.get("SHIELDMAIL_CHROME")
+                  or "/opt/hatch/bin/hatch-chromium-sandbox")
+        if not os.path.exists(chrome):
+            chrome = (shutil.which("chromium") or shutil.which("google-chrome")
+                      or shutil.which("chromium-browser"))
+        if not chrome:
+            self.skipTest("no chromium executable available")
+
+        admin_user = {"id": 1, "name": "Admin",
+                      "email": "shehrozsabir410@gmail.com",
+                      "is_admin": True, "plan": "admin",
+                      "plan_active": True, "role": "admin"}
+        server = {"logged_in": True, "logout_calls": 0}
+
+        def route_handler(route):
+            url = route.request.url
+            if "/api/auth/logout" in url:
+                server["logged_in"] = False
+                server["logout_calls"] += 1
+                body = {"success": True}
+            elif "/api/auth/me" in url:
+                body = ({"logged_in": True, "user": admin_user,
+                         "mailboxes_count": 1}
+                        if server["logged_in"]
+                        else {"logged_in": False, "user": None})
+            elif "/api/plans" in url:
+                body = {"success": True, "plans": [],
+                        "logged_in": server["logged_in"],
+                        "user": admin_user if server["logged_in"] else None,
+                        "my_requests": []}
+            elif "/api/admin/overview" in url:
+                if server["logged_in"]:
+                    route.fulfill(status=200,
+                                  content_type="application/json",
+                                  body=json.dumps({
+                                      "success": True, "stats": {
+                                          "total_users": 1,
+                                          "pending_payments": 0,
+                                          "active_paid_plans": 0,
+                                          "approved_revenue": 0},
+                                      "payments": [], "users": []}))
+                    return
+                route.fulfill(status=403,
+                              content_type="application/json",
+                              body=json.dumps(
+                                  {"success": False,
+                                   "error": "Admin access only."}))
+                return
+            else:
+                body = {}
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps(body))
+
+        root = Path(__file__).parent
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True, executable_path=chrome, args=["--no-sandbox"])
+            try:
+                page = browser.new_context(
+                    timezone_id="Asia/Karachi").new_page()
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.route("**/api/**", route_handler)
+                page.goto((root / "index.html").as_uri())
+                page.wait_for_timeout(900)
+                # Server-confirmed admin: nav visible.
+                self.assertNotIn(
+                    "hidden", page.get_attribute("#nav-admin", "class"))
+
+                page.evaluate("handleLogout()")
+                page.wait_for_timeout(900)
+                self.assertIn(
+                    "hidden", page.get_attribute("#nav-admin", "class"))
+                self.assertEqual(page.evaluate(
+                    "localStorage.getItem('shieldmail_user')"), None)
+                self.assertTrue(page.evaluate(
+                    "Boolean(localStorage.getItem("
+                    "'shieldmail_signed_out'))"))
+
+                # Pricing navigation must not bring Admin back.
+                page.evaluate("switchView('pricing')")
+                page.wait_for_timeout(600)
+                self.assertIn(
+                    "hidden", page.get_attribute("#nav-admin", "class"))
+                self.assertIn("Sign in to see your current plan",
+                              page.locator("#my-plan-status").inner_text())
+
+                # Language switch + reload: still guest.
+                page.select_option("#lang-toggle", "ur")
+                page.wait_for_timeout(400)
+                self.assertIn(
+                    "hidden", page.get_attribute("#nav-admin", "class"))
+                page.reload()
+                page.wait_for_timeout(900)
+                self.assertIn(
+                    "hidden", page.get_attribute("#nav-admin", "class"))
+                self.assertNotIn(
+                    "Admin", page.locator("#auth-label").inner_text())
+
+                # Even if a late Set-Cookie resurrects the server
+                # session, the tombstone keeps this browser guest and
+                # re-clears the server session.
+                server["logged_in"] = True
+                calls_before = server["logout_calls"]
+                page.reload()
+                page.wait_for_timeout(900)
+                self.assertIn(
+                    "hidden", page.get_attribute("#nav-admin", "class"))
+                self.assertGreater(server["logout_calls"], calls_before)
+                self.assertFalse(server["logged_in"])
+                self.assertFalse(
+                    [e for e in errors if "Unexpected" in e], errors)
+            finally:
+                browser.close()
+
+
 if __name__ == "__main__":
     unittest.main()

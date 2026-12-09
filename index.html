@@ -118,6 +118,7 @@
           role: 'analyst',
           auth_provider: 'google'
         };
+        localStorage.removeItem('shieldmail_signed_out');
         localStorage.setItem('shieldmail_user', JSON.stringify(_u));
         localStorage.setItem('shieldmail_mailbox', JSON.stringify({ email: _em, name: _nm, provider: 'gmail_oauth', connected: true }));
       }
@@ -1245,6 +1246,7 @@
       inboxFilter: 'all',
       user: null,             // Live from /api/auth/me
       authResolved: false,    // false until first /api/auth/me resolves (no Guest flash)
+      authEpoch: 0,           // bumped on sign-in/out; stale in-flight auth/billing/inbox responses are ignored
       mailbox: null,          // Live from /api/inbox
       authConfig: null,       // Live from /api/auth/config
       lastResult: null,       // Live from backend scan
@@ -1267,11 +1269,29 @@
 
     // Restore cached identity immediately so reloads don't flash
     // Guest/not-connected while the session check is in flight.
+    // Signed-out tombstone: after an explicit sign-out the cached
+    // identity must never be restored (a late Set-Cookie from a
+    // concurrent request can resurrect the server cookie; the
+    // tombstone keeps this browser a guest until an explicit
+    // sign-in clears it). Auth state comes from the server, and
+    // admin/plan UI waits for that confirmation (updateAuthUI).
+    function isSignedOut() {
+      try { return Boolean(localStorage.getItem('shieldmail_signed_out')); }
+      catch (e) { return false; }
+    }
+    function clearCachedIdentity() {
+      try { localStorage.removeItem('shieldmail_user'); } catch (e) {}
+      try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
+    }
     try {
-      const _cachedUser = JSON.parse(localStorage.getItem('shieldmail_user') || 'null');
-      const _cachedMailbox = JSON.parse(localStorage.getItem('shieldmail_mailbox') || 'null');
-      if (_cachedUser && _cachedUser.email) state.user = _cachedUser;
-      if (_cachedMailbox && _cachedMailbox.email) state.mailbox = _cachedMailbox;
+      if (isSignedOut()) {
+        clearCachedIdentity();
+      } else {
+        const _cachedUser = JSON.parse(localStorage.getItem('shieldmail_user') || 'null');
+        const _cachedMailbox = JSON.parse(localStorage.getItem('shieldmail_mailbox') || 'null');
+        if (_cachedUser && _cachedUser.email) state.user = _cachedUser;
+        if (_cachedMailbox && _cachedMailbox.email) state.mailbox = _cachedMailbox;
+      }
     } catch (e) {}
 
 
@@ -2356,6 +2376,13 @@
       if (!statusEl || !listEl) return;
       const ur = state.lang === 'ur';
       if (!data || !data.logged_in || !data.user) {
+        // Server says guest: drop any cached identity/admin UI too,
+        // so Pricing can never show "sign in" beside an Admin nav.
+        if (state.user) {
+          state.user = null;
+          clearCachedIdentity();
+          updateAuthUI();
+        }
         statusEl.textContent = ur ? 'Apna mojooda plan dekhne ke liye sign in karain.' : 'Sign in to see your current plan.';
         listEl.innerHTML = '';
         return;
@@ -2379,9 +2406,12 @@
       translateTree(listEl);
     }
     async function loadBilling() {
+      const epoch = state.authEpoch;
       try {
         const res = await fetch('/api/plans', { cache: 'no-store' });
-        if (res.ok) renderBilling(await res.json());
+        const data = res.ok ? await res.json() : null;
+        if (epoch !== state.authEpoch) return; // signed in/out meanwhile
+        if (data) renderBilling(data);
       } catch (e) {}
     }
     async function submitPaymentRequest(event) {
@@ -2496,10 +2526,17 @@
       });
       document.querySelectorAll('.nav-btn').forEach(btn => {
         const active = btn.dataset.nav === view;
+        // Preserve visibility: rewriting className used to wipe the
+        // Admin nav's `hidden` class, so navigating (e.g. to Pricing)
+        // after sign-out brought the Admin Panel button back.
+        const wasHidden = btn.classList.contains('hidden');
         btn.className = active
           ? 'nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-semibold bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border-r-4 border-blue-600 transition'
           : 'nav-btn relative w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-white transition';
+        if (wasHidden) btn.classList.add('hidden');
       });
+      // Re-assert auth-driven visibility from server-confirmed state.
+      if (typeof updateAuthUI === 'function' && state.authResolved) updateAuthUI();
       document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
         const active = btn.dataset.nav === view;
         btn.className = active
@@ -2527,10 +2564,27 @@
     // AUTHENTICATION (Google GIS + Email/Password via SQLite)
     // -------------------------------------------------------------
     async function loadAuth() {
+      const epoch = state.authEpoch;
       try {
         const res = await fetch("/api/auth/me?_t=" + Date.now(), { cache: "no-store" });
         const data = await res.json();
-        if (data.logged_in && data.user) {
+        if (epoch !== state.authEpoch) return; // signed in/out meanwhile
+        if (isSignedOut()) {
+          // Explicit sign-out wins over a resurrected cookie: stay
+          // guest and re-clear the server session.
+          if (data.logged_in) {
+            try { await fetch("/api/auth/logout", { method: "POST" }); } catch (e) {}
+          }
+          state.user = null;
+          state.mailbox = null;
+          state.inbox = [];
+          state.serverHistory = [];
+          state.serverStats = null;
+          state.history = [];
+          clearCachedIdentity();
+          renderHistory();
+          refreshCountersFromMerged();
+        } else if (data.logged_in && data.user) {
           const previousEmail = state.user && state.user.email;
           state.user = data.user;
           try { localStorage.setItem('shieldmail_user', JSON.stringify(data.user)); } catch (e) {}
@@ -2595,6 +2649,8 @@
         });
         const data = await res.json();
         if (data.success) {
+          state.authEpoch++;
+          try { localStorage.removeItem('shieldmail_signed_out'); } catch (e) {}
           stopMailboxAutoSync();
           state.mailbox = null;
           state.inbox = [];
@@ -2627,13 +2683,17 @@
       }
       const planBadge = document.getElementById('plan-badge');
       const adminNav = document.getElementById('nav-admin');
+      // Plan/admin UI renders only from a server-confirmed session,
+      // never from the localStorage cache alone.
+      const serverConfirmed = state.authResolved && !isSignedOut();
       if (planBadge) {
-        planBadge.classList.toggle('hidden', !state.user);
+        planBadge.classList.toggle('hidden', !(serverConfirmed && state.user));
         if (state.user) planBadge.textContent = planLabel(state.user.plan || 'free');
       }
       if (adminNav) {
-        adminNav.classList.toggle('hidden', !(state.user && state.user.is_admin));
-        adminNav.classList.toggle('flex', !!(state.user && state.user.is_admin));
+        const showAdmin = Boolean(serverConfirmed && state.user && state.user.is_admin);
+        adminNav.classList.toggle('hidden', !showAdmin);
+        adminNav.classList.toggle('flex', showAdmin);
       }
       if (state.user) {
         const initial = (state.user.name || state.user.email || 'S')[0].toUpperCase();
@@ -2650,25 +2710,40 @@
     }
 
     async function handleLogout() {
+      // Invalidate every in-flight auth/billing/inbox response first,
+      // stop auto-sync, and tombstone this browser as signed out, so
+      // nothing landing after the logout can restore the session UI.
+      state.authEpoch++;
+      stopMailboxAutoSync();
+      try { localStorage.setItem('shieldmail_signed_out', String(Date.now())); } catch (e) {}
+      state.user = null;
+      state.mailbox = null;
+      state.inbox = [];
+      state.serverHistory = [];
+      state.serverStats = null;
+      state.history = [];
+      clearCachedIdentity();
+      state.authResolved = true;
+      updateAuthUI();
+      renderHistory();
+      refreshCountersFromMerged();
       try {
-        await fetch("/api/auth/logout", { method: "POST" });
-        stopMailboxAutoSync();
-        state.user = null;
-        state.mailbox = null;
-        state.inbox = [];
-        state.serverHistory = [];
-        state.serverStats = null;
-        state.history = [];
-        try { localStorage.removeItem('shieldmail_user'); } catch (e) {}
-        try { localStorage.removeItem('shieldmail_mailbox'); } catch (e) {}
-        updateAuthUI();
-        renderHistory();
-        refreshCountersFromMerged();
-        showToast("Signed out successfully.");
-        loadInbox();
-        loadHistory();
-        loadStats();
+        await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+        // Verify the server really sees a guest; a concurrent request
+        // may have re-set the session cookie after the delete. Retry
+        // the logout once if so.
+        const me = await fetch("/api/auth/me?_t=" + Date.now(), { cache: "no-store" })
+          .then(r => r.json()).catch(() => null);
+        if (me && me.logged_in) {
+          await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+        }
       } catch (e) {}
+      clearCachedIdentity();
+      updateAuthUI();
+      showToast("Signed out successfully.");
+      loadInbox();
+      loadHistory();
+      loadStats();
     }
 
     // -------------------------------------------------------------
@@ -3494,9 +3569,11 @@
       if (forceSync) {
         return syncInbox();
       }
+      const epoch = state.authEpoch;
       try {
         const res = await fetch("/api/inbox");
         const data = await res.json();
+        if (epoch !== state.authEpoch) return; // signed in/out meanwhile
         applyInboxPayload(data);
         if (state.user && data.connected) {
           if (!mailboxAutoSyncTimer) {
@@ -3524,6 +3601,7 @@
         if (!silent) showToast("Sign in and connect a mailbox first.");
         return;
       }
+      const epoch = state.authEpoch;
       mailboxSyncInProgress = true;
       if (syncBtn) syncBtn.disabled = true;
       if (syncBtnText) syncBtnText.textContent = 'Syncing...';
@@ -3531,6 +3609,7 @@
       try {
         const res = await fetch("/api/inbox/sync", { method: "POST" });
         const data = await res.json();
+        if (epoch !== state.authEpoch) return; // signed out mid-sync
         applyInboxPayload(data);
         // Deep scans from this sync belong in the Log/counters too.
         refreshHistoryAndStats();
@@ -4236,6 +4315,8 @@
         const userName = urlParams.get('name');
         const isMbConn = Boolean(urlParams.get('mailbox_connected'));
         if (userEmail) {
+          state.authEpoch++;
+          try { localStorage.removeItem('shieldmail_signed_out'); } catch (e) {}
           const _decEmail = decodeURIComponent(userEmail);
           const _decName = userName ? decodeURIComponent(userName) : _decEmail.split('@')[0];
           state.user = {

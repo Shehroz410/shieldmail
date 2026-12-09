@@ -142,10 +142,13 @@ def _resolve_session_user_id():
     a session cookie minted on instance A can carry user_id=3 while the
     same person is user_id=1 (or absent) on instance B, and id 3 there may
     be somebody else entirely. The signed session email is the stable
-    identity, so resolve by email first, recreate the user row on this
-    instance when missing, and rewrite session["user_id"] to the local id.
-    Without this, scans/history/stats each query a different scope and
-    records appear to vanish between requests.
+    identity, so resolve by email first and recreate the user row on
+    this instance when missing. Without this, scans/history/stats each
+    query a different scope and records appear to vanish between
+    requests. This must NOT write to the session: a read request that
+    modifies the cookie session responds with a full Set-Cookie, and if
+    that response lands after logout's delete-cookie it resurrects the
+    signed-in session (sign-out did not persist, 2026-12-09).
     """
     email = str(session.get("user_email") or "").strip().lower()
     if email:
@@ -162,9 +165,6 @@ def _resolve_session_user_id():
             logger.exception("Failed to resolve session user by email")
             return None
         if user and user.get("id"):
-            if session.get("user_id") != user["id"]:
-                session["user_id"] = user["id"]
-                session.modified = True
             return user["id"]
         return None
     user_id = session.get("user_id")
@@ -625,17 +625,32 @@ def auth_google():
         "user": user
     })
 
+def _no_store(response):
+    """Auth/plan/admin JSON must never be served from a cache: a cached
+    authenticated response after sign-out resurrects admin UI."""
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.route("/api/auth/logout", methods=["POST"])
 def auth_logout():
     session.clear()
-    return jsonify({"success": True, "message": "Logged out successfully."})
+    response = jsonify({"success": True,
+                        "message": "Logged out successfully."})
+    # Explicitly expire the cookie with the same attributes it was set
+    # with (name/path/Secure/HttpOnly/SameSite), not just an empty
+    # session, so the browser reliably drops it.
+    response.delete_cookie(
+        app.config.get("SESSION_COOKIE_NAME", "shieldmail_session"),
+        path="/", secure=True, httponly=True, samesite="Lax")
+    return _no_store(response)
 
 @app.route("/api/auth/me", methods=["GET"])
 def auth_me():
     user_id = session.get("user_id")
     user_email = session.get("user_email")
     if not user_id and not user_email:
-        return jsonify({"logged_in": False, "user": None})
+        return _no_store(jsonify({"logged_in": False, "user": None}))
     
     user = None
     if user_email:
@@ -654,7 +669,9 @@ def auth_me():
                 name=session.get("user_name", user_email.split("@")[0].title()),
                 avatar_url=session.get("user_avatar", "")
             )
-            session["user_id"] = user["id"]
+            # No session write here either (see _resolve_session_user_id):
+            # a Set-Cookie from /api/auth/me landing after logout would
+            # resurrect the session.
         except Exception:
             user = {
                 "id": user_id or 1,
@@ -667,7 +684,7 @@ def auth_me():
             
     if not user:
         session.clear()
-        return jsonify({"logged_in": False, "user": None})
+        return _no_store(jsonify({"logged_in": False, "user": None}))
     
     mailboxes = []
     try:
@@ -675,11 +692,11 @@ def auth_me():
     except Exception:
         pass
 
-    return jsonify({
+    return _no_store(jsonify({
         "logged_in": True,
         "user": _public_user(user),
         "mailboxes_count": len(mailboxes)
-    })
+    }))
 
 # ----------------- Incremental 3-Way Mailbox Connection -----------------
 
@@ -1187,7 +1204,7 @@ def plans_info():
         "user": _public_user(user),
         "my_requests": get_user_payment_requests(user["id"]) if user else [],
     }
-    return jsonify(payload)
+    return _no_store(jsonify(payload))
 
 @app.route("/api/payments/request", methods=["POST"])
 def submit_payment_request():
@@ -1264,13 +1281,13 @@ def admin_overview():
         public = _public_user(row)
         public["stored_plan"] = str(row.get("plan") or "free").lower()
         users.append(public)
-    return jsonify({
+    return _no_store(jsonify({
         "success": True,
         "stats": admin_payment_stats(),
         "payments": list_payment_requests(),
         "users": users,
         "plans": [PLAN_CATALOG[k] for k in ("free", "pro", "business")],
-    })
+    }))
 
 def _admin_review(request_id, approve):
     if not _same_origin_ok():
